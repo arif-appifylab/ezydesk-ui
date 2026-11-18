@@ -57,14 +57,3 @@ export const EVENTS = [
   { id: 'e4', title: 'Shift handover', start: 16 * 60 + 30, len: 15, kind: 'meeting' },
 ]
 
-export const REMINDERS = [
-  { id: 'r1', text: 'Check if Priya sent her IdP metadata', when: 'Today 15:00', forWho: 'Rafi Hasan', link: 'Thread · Priya Mehta', repeat: null, done: false },
-  { id: 'r2', text: 'Confirm the refund landed for John Carter', when: 'Tomorrow 09:00', forWho: 'Rafi Hasan', link: 'Request #1042', repeat: null, done: false },
-  { id: 'r3', text: 'Prepare demo notes for Kite HQ', when: 'Thu 19 Nov 10:00', forWho: 'Rafi Hasan', link: 'Meeting · Product demo', repeat: null, done: false },
-  { id: 'r4', text: 'Clear backlog before handover', when: 'Daily 16:15', forWho: 'Rafi Hasan', link: null, repeat: 'Every shift day', done: false },
-  { id: 'r5', text: 'Add the second partner account for Ana Lopez', when: 'Today 14:15', forWho: 'Tanvir Ahmed', link: 'Request #1037', repeat: null, done: false },
-  { id: 'r6', text: 'Reply on card WEB-244 about the identity tags rollout', when: 'Today 13:00', forWho: 'Lena Kraus', link: 'Card WEB-244', repeat: null, done: false },
-  { id: 'r7', text: 'Watch webhook errors for Hoshi overnight', when: 'Today 22:15', forWho: 'Mina Roy', link: 'Card WEB-232', repeat: null, done: false },
-  { id: 'r8', text: 'Send Q3 CSAT report to Arif', when: 'Mon 16 Nov 10:00', forWho: 'Rafi Hasan', link: null, repeat: null, done: true },
-  { id: 'r9', text: 'Renew the support macros review', when: 'Fri 13 Nov 16:00', forWho: 'Omar Faruk', link: null, repeat: 'Monthly', done: true },
-]

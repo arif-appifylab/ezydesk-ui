@@ -3,27 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import { useToast } from '../projects/toast'
 import { Clock, BellRing, ArrowRight, Phone } from 'lucide-react'
 import { PageHeader, Panel, Button, Chip, Avatar, ListItem, Dot } from '../../components/ui'
-import { NOW, SHIFT_TYPES, person } from './data'
+import { NOW, SHIFT_TYPES, SHIFTS_TODAY, person } from './data'
 
 const SW = 1.8
-
-const SHIFTS_TODAY = [
-  {
-    id: 'M', lead: 'Rafi Hasan', min: 3, state: 'active', products: ['Acme CRM', 'Acme Pay'], backlog: '09:00 · 14:00',
-    members: [
-      { name: 'Rafi Hasan', clock: '08:56' }, { name: 'Arif Sarkar', clock: '08:50' }, { name: 'Lena Kraus', clock: '09:02' },
-      { name: 'Kai Chen', clock: '09:14', late: 14 }, { name: 'Sara Ali', clock: null },
-    ],
-  },
-  {
-    id: 'E', lead: 'Tanvir Ahmed', min: 2, state: 'next', starts: 'Starts in 2h 20m', products: ['Acme CRM', 'Acme Pay'], backlog: '18:30',
-    members: [{ name: 'Tanvir Ahmed' }, { name: 'Jay Das' }],
-  },
-  {
-    id: 'N', lead: 'Mina Roy', min: 1, state: 'later', starts: 'Starts in 10h 20m', products: ['Acme CRM'], backlog: '02:00',
-    members: [{ name: 'Mina Roy' }, { name: 'Nadia Islam' }], note: 'Acme Pay has no night cover. The widget shows the off-hours message.',
-  },
-]
 
 const CHANGES = [
   { time: '14:00', title: 'Evening shift starts', sub: 'Tanvir Ahmed, Jay Das · new chats split with Morning until 17:00', to: 'schedule' },

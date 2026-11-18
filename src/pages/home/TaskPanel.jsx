@@ -123,6 +123,7 @@ export default function TaskPanel({ id, onClose, show }) {
         <dl className="home-dl home-tp-dl">
           <dt>Due</dt>
           <dd className={cx('ez-mono', !t.done && (t.bucket === 'overdue' || t.flag === 'bad') && 'home-red')}>{t.due}{t.est ? <span className="muted"> · about {dur(t.est)}</span> : null}</dd>
+          {t.remind && <><dt>Reminder</dt><dd>{t.remind}</dd></>}
           <dt>Priority</dt>
           <dd>
             <select className="vela-input ez-kit-control ez-kit-select select home-tp-select" aria-label="Priority" value={t.priority ?? 'Normal'}

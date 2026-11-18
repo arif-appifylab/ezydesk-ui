@@ -56,3 +56,12 @@ export const waRoute = (t) => (t.channel === 'whatsapp' ? WA_ROUTES[t.waRoute ??
 
 // Shared support mailbox per product (send-as address for email replies)
 export const MAILBOX = { 'acme-crm': 'support@acmecrm.com', 'acme-pay': 'help@acmepay.io', 'acme-store': 'orders@shop.acme.com' }
+
+// From addresses per product. A product with more than one mailbox lets the operator pick the From address.
+export const MAILBOXES = {
+  'acme-crm': ['support@acmecrm.com', 'sales@acmecrm.com'],
+  'acme-pay': ['help@acmepay.io'],
+  'acme-store': ['orders@shop.acme.com', 'returns@shop.acme.com'],
+}
+// What each channel does with rich text: keep it, convert it to the channel's own marks, or remove it.
+export const FORMATTING = { chat: 'rich', email: 'rich', whatsapp: 'convert', telegram: 'convert', messenger: 'strip', instagram: 'strip', viber: 'strip', sms: 'strip' }

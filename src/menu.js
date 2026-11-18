@@ -2,7 +2,7 @@
 // this file only decides where each route shows up in the shell.
 //
 // MODULES: [{ id, label, icon, link?, to?, count?, items: [{ id, label, to, count?, pages: [{ key, to, label }], tabs? }] }]
-// - A module with `link: true` (Conversations, Settings) is a plain sidebar link, no dropdown.
+// - A module with `link: true` (Settings) is a plain sidebar link, no dropdown.
 // - Every other module is a dropdown; its `items` are the sub-pages.
 // - `pages` are all routes that belong to an item. When an item has more than one page, the shell shows
 //   them as page tabs above the content (unless `tabs: false`, where the page has its own navigation).
@@ -25,11 +25,14 @@ export const MODULES = [
   { id: 'home', label: 'Home', icon: House, items: [
     item('my-work', 'My work', [pg('home', 'my-work', 'My work')]),
     item('my-calendar', 'My calendar', [pg('home', 'calendar')]),
-    item('reminders', 'Reminders', [pg('home', 'reminders')]),
   ] },
-  // Views, product inboxes, live visitors, social comments and requests live in the inbox header menu.
-  { id: 'conversations', label: 'Conversations', icon: MessagesSquare, link: true, to: '/inbox/mine', count: UNREAD.conversations, items: [
-    item('inbox', 'Conversations', all('inbox'), { tabs: false }),
+  // Conversation views and product inboxes live in the inbox header menu; requests have their own.
+  // `live: true` = the count follows the inbox as conversations are read (see pages/inbox/unread.js).
+  { id: 'conversations', label: 'Conversations', icon: MessagesSquare, items: [
+    item('inbox', 'Conversations', all('inbox').filter((x) => x.key !== 'inbox/visitors' && x.key !== 'inbox/comments'),
+      { tabs: false, to: '/inbox/mine', count: UNREAD.conversations, live: true }),
+    item('visitors', 'Live visitors', [pg('inbox', 'visitors')]),
+    item('comments', 'Social comments', [pg('inbox', 'comments')]),
     item('requests', 'Requests', all('tickets'), { tabs: false }),
   ] },
   { id: 'customers', label: 'Customers', icon: BookUser, items: [

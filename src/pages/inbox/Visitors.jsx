@@ -1,9 +1,8 @@
 // Inbox → Live visitors. Modelled on LiveChat / REVE Chat / Crisp visitor lists.
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Search, ShoppingCart, MessageSquare, ScreenShare, Monitor, MousePointer2, Clock3, Check, X, Bot, Lock } from 'lucide-react'
+import { Search, ShoppingCart, MessageSquare, MousePointer2, Clock3, Check, Bot, Pencil } from 'lucide-react'
 import { Avatar, Button, Chip, Empty, Input, Menu, MenuItem, MenuLabel, Segmented, cx } from '../../components/ui'
-import ViewMenu from './ViewMenu'
 import { PRODUCTS } from '../../data/mock'
 import { ProductTag, TagChip } from './bits'
 import { VISITORS, PROACTIVE_TEMPLATES } from './visitorsData'
@@ -11,9 +10,13 @@ import { SAAS_BY_EMAIL } from './profileData'
 import { money, STORE } from './ordersData'
 import { THREADS } from './data'
 import { threadHref } from './links'
+import { addThread } from './threadStore'
+import MagicBrowse from './MagicBrowse'
 import './inbox-extra.css'
 
 const ME = 'Rafi Hasan'
+// Visitor edits and started chats are kept for the session.
+let savedVisitors = null
 
 const PAGE_GROUPS = [
   { id: 'any', label: 'Any page', test: () => true },
@@ -37,7 +40,8 @@ const CHAT = {
 }
 
 export default function Visitors() {
-  const [visitors, setVisitors] = useState(VISITORS)
+  const [visitors, setVisitors] = useState(() => savedVisitors ?? VISITORS)
+  useEffect(() => { savedVisitors = visitors }, [visitors])
   const [product, setProduct] = useState('all')
   const [pageGroup, setPageGroup] = useState('any')
   const [country, setCountry] = useState('all')
@@ -72,7 +76,7 @@ export default function Visitors() {
         <div className="inbox-v-head">
           <div className="row between wrap">
             <div className="row" style={{ gap: 10 }}>
-              <ViewMenu section="inbox" page="visitors" />
+              <h1 className="ez-section-title">Live visitors</h1>
               <span className="inbox-v-live"><i /><span className="ez-mono">{visitors.length}</span> on site now</span>
             </div>
             <div className="row ez-meta inbox-v-stats">
@@ -145,28 +149,43 @@ function VisitorDetail({ v, patch }) {
   const fill = (id) => PROACTIVE_TEMPLATES.find((x) => x.id === id).text.replace('{first_name}', v.name ? v.name.split(' ')[0] : 'there').replace('{agent}', ME.split(' ')[0])
   const [text, setText] = useState(() => fill(tpl))
   const [sent, setSent] = useState(false)
-  const [cobrowse, setCobrowse] = useState('off') // off | requested | active
-  const [control, setControl] = useState('view')
-
-  useEffect(() => {
-    if (cobrowse !== 'requested') return
-    const t = setTimeout(() => setCobrowse('active'), 1800)
-    return () => clearTimeout(t)
-  }, [cobrowse])
+  const [browse, setBrowse] = useState(false)
+  const [who, setWho] = useState(null) // editing name and email: { name, email }
 
   const now = '10:41'
+  // Start chat: the message opens a real conversation in the inbox (Mine), linked from here.
   const send = () => {
     if (!text.trim()) return
-    patch(v.id, (x) => ({ ...x, chat: { state: 'invited', by: ME }, journey: [...x.journey, { k: 'chat', at: now, text: `Proactive message sent by ${ME}` }] }))
+    const id = `vis-${v.id}`
+    addThread({
+      id, name: vName(v), product: v.product, tag: v.tag, snippet: text.trim(),
+      contact: {
+        email: v.email ?? null, company: v.company ?? null, country: v.country, avatarName: v.name ?? `Visitor ${v.city}`, tags: { [v.product]: [v.tag] },
+        confidence: v.email ? { level: 'Verified', how: 'Logged in · identify call' } : { level: 'Anonymous', how: 'Cookie only · live visitor' },
+        visitor: { pages: [...v.journey].reverse().filter((j) => j.k === 'page').map((j) => `${v.site}${j.path}`), source: v.source, ipCompany: `${v.ip} (${v.city})` },
+      },
+      messages: [
+        { k: 'sys', vis: 'agent', icon: 'user', text: `Chat started from Live visitors by ${ME} · visitor was on ${v.page}`, at: 'Just now' },
+        { k: 'out', by: ME, text: text.trim(), at: 'Just now' },
+      ],
+    })
+    patch(v.id, (x) => ({ ...x, threadId: id, chat: { state: 'chatting', by: ME }, journey: [...x.journey, { k: 'chat', at: now, text: `Chat started by ${ME}` }] }))
     setCompose(false); setSent(true)
   }
+  const saveWho = () => {
+    const name = who.name.trim() || null
+    const email = who.email.trim() || null
+    patch(v.id, (x) => ({ ...x, name, email, journey: (name !== (x.name ?? null) || email !== (x.email ?? null)) ? [...x.journey, { k: 'event', at: now, text: `Name and email updated by ${ME}` }] : x.journey }))
+    setWho(null)
+  }
+  const logBrowse = (text) => patch(v.id, (x) => ({ ...x, journey: [...x.journey, { k: 'event', at: now, text }] }))
   const saas = v.email && SAAS_BY_EMAIL[v.email]
   const attrs = v.attrs ?? (saas ? [['User ID', saas.userId], ['Plan', saas.plan], ['Signup', saas.signup], ['Seats', saas.seats], ['Role', saas.role]] : null)
   const events = v.events ?? saas?.events ?? []
   const inChat = ['chatting', 'waiting', 'bot'].includes(v.chat.state)
   // The inbox thread this visitor is chatting in (matched by email, or by "Visitor · City" for anonymous visitors)
   const thread = THREADS.find((x) => x.id === v.threadId || (v.email && x.contact.email === v.email) || (!v.email && v.city && x.name === `Visitor · ${v.city}`))
-  const threadLink = thread ? threadHref(thread) : `/inbox/${v.chat.state === 'waiting' ? 'unassigned' : 'mine'}`
+  const threadLink = v.threadId?.startsWith('vis-') ? `/inbox/mine?thread=${v.threadId}` : thread ? threadHref(thread) : `/inbox/${v.chat.state === 'waiting' ? 'unassigned' : 'mine'}`
 
   return (
     <aside className="inbox-v-detail">
@@ -177,7 +196,18 @@ function VisitorDetail({ v, patch }) {
             <div className="ez-row-title">{vName(v)}</div>
             <div className="ez-meta">{v.email ?? 'Anonymous · cookie only'}{v.company && ` · ${v.company}`}</div>
           </div>
+          {!who && <Button size="sm" variant="ghost" iconOnly icon={Pencil} aria-label="Edit name and email" onClick={() => setWho({ name: v.name ?? '', email: v.email ?? '' })} />}
         </div>
+        {who && (
+          <form className="inbox-who" onSubmit={(e) => { e.preventDefault(); saveWho() }}>
+            <Input value={who.name} onChange={(e) => setWho({ ...who, name: e.target.value })} placeholder="Name" aria-label="Name" autoFocus />
+            <Input type="email" value={who.email} onChange={(e) => setWho({ ...who, email: e.target.value })} placeholder="Email" aria-label="Email" />
+            <div className="row" style={{ gap: 6 }}>
+              <Button size="sm" variant="primary" type="submit">Save</Button>
+              <Button size="sm" variant="ghost" type="button" onClick={() => setWho(null)}>Cancel</Button>
+            </div>
+          </form>
+        )}
         <div className="row wrap" style={{ gap: 6, marginTop: 10 }}>
           <ProductTag id={v.product} />
           <TagChip id={v.tag} />
@@ -187,14 +217,14 @@ function VisitorDetail({ v, patch }) {
         <div className="row" style={{ gap: 6, marginTop: 12 }}>
           {inChat
             ? <Link to={threadLink} className="vela-btn vela-btn--primary vela-btn--sm"><MessageSquare strokeWidth={1.8} aria-hidden="true" />Open conversation</Link>
-            : <Button size="sm" variant="primary" icon={MessageSquare} onClick={() => { setCompose(!compose); setSent(false) }}>{v.chat.state === 'invited' ? 'Send another message' : 'Start chat'}</Button>}
-          <Button size="sm" icon={ScreenShare} disabled={cobrowse !== 'off'} onClick={() => setCobrowse('requested')}>Co-browse</Button>
+            : <Button size="sm" variant="primary" icon={MessageSquare} onClick={() => { setCompose(!compose); setSent(false) }}>Start chat</Button>}
+          <Button size="sm" icon={MousePointer2} onClick={() => setBrowse(true)}>Magic browse</Button>
         </div>
       </div>
 
       <div className="inbox-v-dscroll">
         {sent && (
-          <div className="inbox-o-done"><Check size={14} />Message sent. It shows on {v.site} as a chat bubble; you will be notified if {v.name ? v.name.split(' ')[0] : 'the visitor'} replies.</div>
+          <div className="inbox-o-done"><Check size={14} /><span>Conversation started in Mine. The message shows on {v.site} as a chat bubble. <Link to={threadLink} className="inbox-syslink">Open conversation</Link></span></div>
         )}
 
         {compose && (
@@ -214,42 +244,6 @@ function VisitorDetail({ v, patch }) {
                 <Button size="sm" variant="primary" onClick={send} disabled={!text.trim()}>Send</Button>
               </div>
             </div>
-          </div>
-        )}
-
-        {cobrowse !== 'off' && (
-          <div className="inbox-v-cob">
-            <div className="row between">
-              <span className="small strong row" style={{ gap: 6 }}><ScreenShare size={14} />Co-browse</span>
-              {cobrowse === 'active'
-                ? <Chip tone="ok">Live</Chip>
-                : <span className="xs muted">Waiting for visitor to accept…</span>}
-            </div>
-            <div className={cx('inbox-v-screen', cobrowse !== 'active' && 'wait')}>
-              <div className="inbox-v-bar"><Lock size={10} /><span className="truncate">{v.site}{v.page}</span></div>
-              <div className="inbox-v-canvas">
-                {cobrowse === 'active' ? (
-                  <>
-                    <i style={{ width: '45%' }} /><i style={{ width: '80%' }} /><i style={{ width: '65%' }} />
-                    <span className="inbox-v-block" />
-                    <i style={{ width: '55%' }} /><i style={{ width: '70%' }} />
-                    <MousePointer2 size={14} className="inbox-v-cursor" />
-                  </>
-                ) : <Monitor size={22} className="faint" />}
-              </div>
-            </div>
-            {cobrowse === 'active' && (
-              <>
-                <div className="row between" style={{ marginTop: 8 }}>
-                  <Segmented value={control} onChange={setControl} items={[{ id: 'view', label: 'View only' }, { id: 'control', label: 'Control' }]} />
-                  <Button size="sm" variant="ghost" icon={X} onClick={() => { setCobrowse('off'); setControl('view') }}>End</Button>
-                </div>
-                <div className="xs faint" style={{ marginTop: 6 }}>
-                  {control === 'control' ? 'Visitor approved control. ' : ''}Password and card fields are hidden from you.
-                </div>
-              </>
-            )}
-            {cobrowse === 'requested' && <Button size="sm" variant="ghost" style={{ marginTop: 8 }} onClick={() => setCobrowse('off')}>Cancel request</Button>}
           </div>
         )}
 
@@ -327,6 +321,8 @@ function VisitorDetail({ v, patch }) {
           ]} />
         </Block>
       </div>
+      <MagicBrowse open={browse} onClose={() => setBrowse(false)} name={vName(v)} site={v.site} page={v.page}
+        onStart={() => logBrowse(`Magic browse started by ${ME}`)} onEnd={(d) => logBrowse(`Magic browse ended · ${d}`)} />
     </aside>
   )
 }

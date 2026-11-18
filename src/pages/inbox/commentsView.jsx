@@ -1,9 +1,10 @@
 // Inbox → Social comments: Facebook / Instagram comments on posts and ads.
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Search, ThumbsUp, EyeOff, Eye, Trash2, CircleCheck, RotateCcw, Image, ExternalLink, Lock, Send, ShieldAlert, Check, Filter } from 'lucide-react'
-import { Avatar, Button, Chip, Empty, Input, Menu, MenuItem, MenuLabel, Modal, Segmented, cx } from '../../components/ui'
-import ViewMenu from './ViewMenu'
+import { Search, ThumbsUp, EyeOff, Eye, Trash2, CircleCheck, RotateCcw, Image, ExternalLink, Lock, Send, ShieldAlert, Check, Filter, UserPlus, UserX } from 'lucide-react'
+import { Avatar, Button, Chip, Empty, Input, Menu, MenuItem, MenuLabel, MenuSep, Modal, Segmented, cx } from '../../components/ui'
+import { TEAM } from '../../data/mock'
+import { addThread } from './threadStore'
 import { POSTS, COMMENTS } from './commentsData'
 import { ProductTag, firstName } from './bits'
 import { Facebook, Instagram } from './threadChannels'
@@ -11,6 +12,8 @@ import { Facebook, Instagram } from './threadChannels'
 const ME = 'Rafi Hasan'
 const PLATFORM = { facebook: { label: 'Facebook', Icon: Facebook }, instagram: { label: 'Instagram', Icon: Instagram } }
 const DM = { facebook: 'Messenger', instagram: 'Instagram DM' }
+const DM_CHANNEL = { facebook: 'messenger', instagram: 'instagram' }
+const AGENTS = TEAM.filter((m) => m.team === 'Support' || m.role === 'Manager')
 const VIEWS = [{ id: 'open', label: 'Open' }, { id: 'hidden', label: 'Hidden' }, { id: 'done', label: 'Done' }]
 
 const inView = (c, v) => (v === 'hidden' ? c.hidden : v === 'open' ? c.status === 'open' && !c.hidden : c.status === 'done' && !c.hidden)
@@ -36,7 +39,7 @@ export default function CommentsView() {
       <div className="inbox-list">
         <div className="inbox-list-head">
           <div className="inbox-list-bar">
-            <ViewMenu section="inbox" page="comments" />
+            <h1 className="ez-section-title">Social comments</h1>
             <Menu align="right" width={200} trigger={
               <Button variant="ghost" size="sm" iconOnly icon={Filter} aria-label={platform === 'all' ? 'Filter by platform' : `Platform: ${PLATFORM[platform].label}`} className={platform !== 'all' ? 'inbox-on' : ''} />
             }>
@@ -79,7 +82,7 @@ function CommentRow({ c, active, onClick }) {
         <span className="ez-conv__preview">{c.text}</span>
         <span className="ez-conv__meta">
           <ProductTag id={post.product} />
-          <span className="ez-meta">{post.kind === 'ad' ? 'Ad' : 'Post'}{c.replies.length > 0 ? ' · replied' : ''}</span>
+          <span className="ez-meta">{post.kind === 'ad' ? 'Ad' : 'Post'}{c.replies.some((r) => !r.note && !r.event) ? ' · replied' : ''}</span>
           {c.hidden && <Chip>{c.autoHidden ? 'Auto-hidden' : 'Hidden'}</Chip>}
         </span>
       </span>
@@ -96,13 +99,28 @@ function CommentDetail({ c, update, remove }) {
   const privateUsed = c.replies.some((r) => r.private)
 
   const send = () => {
-    if (!text.trim()) return
+    const body = text.trim()
+    if (!body) return
+    if (mode === 'note') {
+      update(c.id, (x) => ({ ...x, replies: [...x.replies, { note: true, agent: ME, text: body, at: 'Just now' }] }))
+      return setText('')
+    }
+    // A private reply opens a real conversation in the inbox, linked from the comment.
+    const to = mode === 'private' ? addThread({
+      id: `cmt-${c.id}`, name: c.author, product: post.product, tag: 'visitor', channel: DM_CHANNEL[post.platform], snippet: body, online: false,
+      contact: { handle: c.handle ?? c.author, avatarName: c.author, tags: { [post.product]: ['visitor'] }, confidence: { level: 'Probable', how: `${P.label} profile` }, visitor: { pages: [], source: `${P.label} ${post.kind} comment`, ipCompany: '' } },
+      messages: [
+        { k: 'sys', vis: 'agent', icon: 'megaphone', text: `Started from a ${P.label} ${post.kind} comment: "${c.text}"`, at: 'Just now' },
+        { k: 'out', by: ME, text: body, at: 'Just now' },
+      ],
+    }) : null
     update(c.id, (x) => ({
       ...x, status: 'done',
-      replies: [...x.replies, { by: post.page, agent: ME, text: text.trim(), at: 'Just now', private: mode === 'private' }],
+      replies: [...x.replies, { by: post.page, agent: ME, text: body, at: 'Just now', private: mode === 'private', to }],
     }))
     setText('')
   }
+  const assign = (name) => update(c.id, (x) => ({ ...x, assignee: name, replies: [...x.replies, { event: true, text: name ? `Assigned to ${name} by ${ME}` : `Unassigned by ${ME}`, at: 'Just now' }] }))
 
   return (
     <div className="inbox-conv">
@@ -116,6 +134,20 @@ function CommentDetail({ c, update, remove }) {
           </div>
         </div>
         <div className="inbox-conv-actions">
+          <Menu align="right" width={240} trigger={
+            <Button size="sm" className="inbox-assign" aria-label={c.assignee ? `Assigned to ${c.assignee}. Reassign` : 'Assign'}>
+              {c.assignee ? <Avatar name={c.assignee} size={20} /> : <UserPlus strokeWidth={1.8} aria-hidden="true" />}
+              <span className="inbox-hide-sm">{c.assignee ? c.assignee.split(' ')[0] : 'Assign'}</span>
+            </Button>
+          }>
+            <MenuLabel>Assign to</MenuLabel>
+            {AGENTS.map((m) => (
+              <MenuItem key={m.name} onClick={() => assign(m.name)} right={c.assignee === m.name ? <Check size={14} strokeWidth={1.8} /> : null}>
+                <span className="row"><Avatar name={m.name} size={24} presence={m.status} />{m.name}</span>
+              </MenuItem>
+            ))}
+            {c.assignee && <><MenuSep /><MenuItem icon={UserX} onClick={() => assign(null)}>Unassign</MenuItem></>}
+          </Menu>
           <Button size="sm" variant="ghost" iconOnly icon={ThumbsUp} aria-label={c.liked ? 'Unlike' : 'Like'}
             className={c.liked ? 'inbox-on inbox-liked' : ''} onClick={() => update(c.id, (x) => ({ ...x, liked: !x.liked }))} />
           <Button size="sm" variant="ghost" iconOnly icon={c.hidden ? Eye : EyeOff} aria-label={c.hidden ? 'Unhide' : 'Hide from public'}
@@ -165,8 +197,16 @@ function CommentDetail({ c, update, remove }) {
               <span className="ez-mono">{c.at}</span>{c.liked && <> · <span className="inbox-acc">Liked by {post.page}</span></>}{c.hidden && ' · Hidden from public'}
             </div>
             {c.replies.map((r, i) => (
-              r.private
-                ? <div key={i} className="ez-event inbox-event inbox-cmt-private"><Lock strokeWidth={1.8} aria-hidden="true" /><span>Private reply sent in {DM[post.platform]} by {r.agent}: "{r.text}"</span><span className="inbox-event-meta">· continues in the inbox · <span className="ez-mono">{r.at}</span></span></div>
+              r.event ? <div key={i} className="ez-event inbox-event inbox-cmt-private"><UserPlus strokeWidth={1.8} aria-hidden="true" /><span>{r.text}</span><span className="inbox-event-meta">· Team only · <span className="ez-mono">{r.at}</span></span></div>
+              : r.note ? (
+                <div key={i} className="ez-note inbox-cmt-note">
+                  <div className="ez-note__label"><Lock strokeWidth={1.8} aria-hidden="true" />Internal note</div>
+                  <div className="inbox-text">{r.text}</div>
+                  <div className="ez-bubble__meta">{r.agent} · <span className="ez-mono">{r.at}</span></div>
+                </div>
+              )
+              : r.private
+                ? <div key={i} className="ez-event inbox-event inbox-cmt-private"><Lock strokeWidth={1.8} aria-hidden="true" /><span>Private reply sent in {DM[post.platform]} by {r.agent}: "{r.text}"</span><span className="inbox-event-meta">· {r.to ? <Link to={r.to} className="inbox-syslink">Continues in the inbox</Link> : 'continues in the inbox'} · <span className="ez-mono">{r.at}</span></span></div>
                 : (
                   <div key={i} className="inbox-cmt inbox-cmt-reply">
                     <Avatar name={post.page.replace('@', '')} size={22} />
@@ -182,29 +222,33 @@ function CommentDetail({ c, update, remove }) {
       </div>
 
       <div className="inbox-composer-wrap">
-        <div className="ez-composer">
+        <div className={cx('ez-composer', mode === 'note' && 'ez-composer--note')}>
           <div className="ez-composer__head">
             <div className="ez-chip-tabs" role="tablist" aria-label="Reply mode">
               <button type="button" role="tab" className="ez-chip-tab" aria-selected={mode === 'public'} onClick={() => setMode('public')}>Reply publicly</button>
               <button type="button" role="tab" className="ez-chip-tab" aria-selected={mode === 'private'} onClick={() => setMode('private')}>Reply privately</button>
+              <button type="button" role="tab" className="ez-chip-tab" aria-selected={mode === 'note'} onClick={() => setMode('note')}>Note</button>
             </div>
+            <span className="grow" />
+            {mode === 'note' && <span className="ez-note__label inbox-hide-sm"><Lock strokeWidth={1.8} aria-hidden="true" />Only your team sees notes</span>}
           </div>
           {mode === 'private' && privateUsed
             ? <div className="ez-composer__input inbox-ta-blocked ez-meta">A private reply was already sent for this comment. Continue in the {DM[post.platform]} conversation.</div>
             : (
               <textarea className="ez-composer__input" rows={3} aria-label="Reply" value={text} onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }}
-                placeholder={mode === 'public' ? `Reply as ${post.page}. Everyone can see it.` : `Message ${firstName(c.author)} in ${DM[post.platform]}.`} />
+                placeholder={mode === 'note' ? 'Note for the team about this comment.' : mode === 'public' ? `Reply as ${post.page}. Everyone can see it.` : `Message ${firstName(c.author)} in ${DM[post.platform]}.`} />
             )}
           <div className="ez-composer__tools">
             <span className="ez-meta inbox-hint">
-              {mode === 'public'
+              {mode === 'note' ? 'Not posted anywhere'
+                : mode === 'public'
                 ? `Posted under the comment on ${P.label}`
                 : `One private reply per comment, within 7 days. Opens a ${DM[post.platform]} conversation.`}
             </span>
             <span className="grow" />
-            <Button size="sm" variant="primary" icon={Send} onClick={send} disabled={!text.trim() || (mode === 'private' && privateUsed)}>
-              {mode === 'public' ? 'Reply' : 'Send privately'}
+            <Button size="sm" variant="primary" icon={mode === 'note' ? Lock : Send} onClick={send} disabled={!text.trim() || (mode === 'private' && privateUsed)}>
+              {mode === 'note' ? 'Add note' : mode === 'public' ? 'Reply' : 'Send privately'}
             </Button>
           </div>
         </div>

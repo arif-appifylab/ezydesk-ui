@@ -1,6 +1,6 @@
 # Conversations: update plan
 
-Status: **approved, not built yet.** This file is the full brief for the work. It can be handed to a new chat as is.
+Status: **all five steps built and checked in the browser. Not committed or pushed yet.** This file is the full brief for the work. It can be handed to a new chat as is.
 
 Repo: `arif-appifylab/ezydesk-ui`, branch `main`. When the work is done, build, check in the browser, commit and push to `main`.
 
@@ -176,11 +176,11 @@ EzyDesk is a clickable dummy UI (Vite + React 19, mock data, local state, no bac
 
 ## 10. Build order
 
-1. **List and views:** L1–L18.
-2. **Header, reminders merge, right panel:** H1–H6, H10–H14, R1–R9, section 8.
-3. **Chat box and thread:** C1–C17, T1–T7.
-4. **Translation:** X1–X6.
-5. **Meeting, feedback, Magic browse, visitors, comments:** H7–H9, V1–V3, S1.
+1. **List and views:** L1–L18. *Built, checked in the browser, not committed yet.*
+2. **Header, reminders merge, right panel:** H1–H6, H10–H14, R1–R9, section 8. *Built, checked in the browser, not committed yet.*
+3. **Chat box and thread:** C1–C17, T1–T7. *Built, checked in the browser, not committed yet.*
+4. **Translation:** X1–X6. *Built, checked in the browser, not committed yet.*
+5. **Meeting, feedback, Magic browse, visitors, comments:** H7–H9, V1–V3, S1. *Built, checked in the browser, not committed yet.*
 
 After each step: `npx vite build`, then check the flows in the browser as an operator. When all five are done, commit and push to `main`.
 

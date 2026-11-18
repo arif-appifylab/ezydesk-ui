@@ -2,11 +2,13 @@
 // with audience, trigger, frequency, schedule and stats; editor drawer with live preview.
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Plus, X, MessageCircle, PanelTop, AppWindow, Footprints, Gauge, Star, ShoppingCart, Package, Search, Smartphone, Megaphone, ChartColumn, Radar } from 'lucide-react'
+import { Plus, X, Pencil, Trash2, MessageCircle, PanelTop, AppWindow, Footprints, Gauge, Star, ShoppingCart, Package, Search, Smartphone, Megaphone, ChartColumn, Radar } from 'lucide-react'
 import { Button, Chip, Input, Select, Switch, Segmented, Tabs, Drawer, Field, Textarea, Avatar, Modal } from '../../components/ui'
 import { SettingsPage, Group, ToggleChips } from './kit'
 import { ALL_PRODUCTS, productById } from './catalog'
-import { toast } from './toast'
+import { toast, useStore } from './toast'
+import { savedRepliesStore } from '../../data/savedReplies'
+import { translationStore, LANGUAGES } from '../../data/translation'
 
 const TYPES = [
   { id: 'chat', label: 'Chat message', icon: MessageCircle },
@@ -250,6 +252,76 @@ function Editor({ msg, onClose, onSave, onDelete, onReport }) {
 }
 
 /* ---------------- Page ---------------- */
+/** Translation: the language operators read, and whether new conversations are translated automatically. */
+function Translation() {
+  const [tr, setTr] = useStore(translationStore)
+  return (
+    <Group title="Translation" desc="Messages in another language are translated as operators read them. Every translated message keeps a Show original link." pad>
+      <div className="stack">
+        <Field label="Platform default language" hint="Customer messages are translated into this language.">
+          <Select value={tr.lang} options={LANGUAGES} onChange={(e) => { setTr({ ...tr, lang: e.target.value }); toast(`Default language set to ${e.target.value}`) }} aria-label="Platform default language" />
+        </Field>
+        <div className="row between">
+          <div>
+            <div className="ez-row-title">Auto-translate new conversations</div>
+            <div className="ez-meta">Only affects conversations started after you turn this on. Operators can still switch it per conversation.</div>
+          </div>
+          <Switch on={tr.auto} onChange={(on) => { setTr({ ...tr, auto: on }); toast(on ? 'New conversations will be translated automatically' : 'Auto-translate turned off') }} label="Auto-translate new conversations" />
+        </div>
+      </div>
+    </Group>
+  )
+}
+
+/** Saved replies: operators type ! and the name in the chat box to insert one. */
+function SavedReplies() {
+  const [list, setList] = useStore(savedRepliesStore)
+  const [edit, setEdit] = useState(null) // { id?, name, text }
+  const clean = (n) => n.trim().toLowerCase().replace(/^!/, '').replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '')
+  const ok = edit && clean(edit.name) && edit.text.trim()
+  const save = () => {
+    const row = { id: edit.id ?? `sr${Date.now()}`, name: clean(edit.name), text: edit.text.trim() }
+    setList(edit.id ? list.map((r) => (r.id === edit.id ? row : r)) : [...list, row])
+    setEdit(null); toast(`Saved reply !${row.name} saved`)
+  }
+  return (
+    <>
+      <Group title="Saved replies" desc="Type ! in the chat box to search and insert one. Shared with the whole team."
+        actions={<Button size="sm" icon={Plus} onClick={() => setEdit({ name: '', text: '' })}>New saved reply</Button>}>
+        <div className="ez-table-scroll">
+          <table className="ez-table settings-table">
+            <thead><tr><th style={{ width: 180 }}>Shortcut</th><th>Text</th><th style={{ width: 88 }} /></tr></thead>
+            <tbody>
+              {list.map((r) => (
+                <tr key={r.id}>
+                  <td className="ez-mono">!{r.name}</td>
+                  <td className="muted small"><div className="settings-clamp">{r.text}</div></td>
+                  <td>
+                    <span className="row settings-gap4">
+                      <Button size="sm" variant="ghost" iconOnly icon={Pencil} aria-label={`Edit !${r.name}`} onClick={() => setEdit(r)} />
+                      <Button size="sm" variant="ghost" iconOnly icon={Trash2} aria-label={`Delete !${r.name}`} onClick={() => { setList(list.filter((x) => x.id !== r.id)); toast(`Saved reply !${r.name} deleted`) }} />
+                    </span>
+                  </td>
+                </tr>
+              ))}
+              {list.length === 0 && <tr><td colSpan={3} className="muted settings-empty-cell">No saved replies yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </Group>
+      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Edit saved reply' : 'New saved reply'} width={480}
+        footer={<><Button variant="ghost" onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" disabled={!ok} onClick={save}>Save reply</Button></>}>
+        {edit && (
+          <div className="stack">
+            <Field label="Shortcut" hint="Letters, numbers and dashes. Typed after ! in the chat box."><Input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="refund-policy" aria-label="Shortcut" /></Field>
+            <Field label="Text"><Textarea rows={4} value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} aria-label="Text" /></Field>
+          </div>
+        )}
+      </Modal>
+    </>
+  )
+}
+
 export function Messaging() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
@@ -335,6 +407,8 @@ export function Messaging() {
             </table>
           </div>
         </section>
+        <SavedReplies />
+        <Translation />
         <Group title="Global limits" desc="Applied on top of each message’s own frequency." pad>
           <div className="grid g2">
             <Field label="Max proactive messages per person"><Select defaultValue="2 per day" options={['1 per day', '2 per day', '3 per day', 'No limit']} /></Field>

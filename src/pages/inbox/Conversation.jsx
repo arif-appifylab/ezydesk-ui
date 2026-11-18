@@ -1,26 +1,39 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Mail, CalendarDays, Ticket, SquareKanban, ScanSearch, Sparkles, UserRound, Moon, Video, CircleCheck,
   Lock, Merge, Eye, Languages, Paperclip, Send, Clock, ChevronDown, Ellipsis, PanelRight, Ban, Bot,
   BookOpen, CalendarPlus, Slash, Star, UserPlus, X, Check, RotateCcw, Tag as TagIcon,
-  Bell, BellOff, Split, ShoppingBag, Megaphone, Package, FileText, Plus, CreditCard, Bug, Search,
+  Bell, BellOff, Split, ArrowLeft, Smile, Type, Copy, MousePointer2, ThumbsUp, Reply, Pencil, Trash2, ListPlus, MessageSquareQuote, AlarmClock, UsersRound, MailCheck, ShieldCheck, ShoppingBag, Megaphone, Package, FileText, Plus, CreditCard, Bug, Search,
 } from 'lucide-react'
 import { PaymentModal, PaymentCard, AdChip, newPayId, fmtMoney, gatewayById } from './payments'
 import { Alert, Avatar, Button, Chip, Menu, MenuItem, MenuLabel, MenuSep, Modal, Field, Input, Textarea, Select, Switch, Tag, cx } from '../../components/ui'
-import { PRODUCTS, TEAM } from '../../data/mock'
-import { SLASH, KB_ARTICLES, KB_BY_PRODUCT, BACKLOG_KINDS, CONV_TAGS } from './data'
-import { ChannelIcon, channelById, MAILBOX, waRoute } from './threadChannels'
+import { PRODUCTS, TEAM, ROUTING_TEAMS } from '../../data/mock'
+import { SLASH, BACKLOG_KINDS } from './data'
+import { ChannelIcon, channelById, MAILBOX, MAILBOXES, FORMATTING, waRoute } from './threadChannels'
 import {
   EmailMessage, StoryBlock, ProductCardBubble, ScheduledBubble, WaWindow, MsgMenu, ViaChannel,
-  TemplateModal, ProductPickerModal, ScheduleModal,
+  TemplateModal, ProductPickerModal,
 } from './threadParts'
+import {
+  getDraft, saveDraft, toAttachment, Attachments, VoicePlayer, VoiceRecorder, MicIcon, Ticks, FormatBar, EmojiPopup, ListPopup,
+  KbPickerModal, ArticleCard, BookingModal, SlotsCard, EmailConfirmModal, ScheduleModal, EditMessageModal, TaskModal,
+} from './composerParts'
+import { RichText, formatForChannel, applyFormat } from './richText'
+import { savedRepliesStore } from '../../data/savedReplies'
+import { useStore } from '../settings/toast'
+import { translationStore, fakeTranslate } from '../../data/translation'
+import MagicBrowse from './MagicBrowse'
+import { MeetingCard, RatingCard, durLabel } from './meetingParts'
+import { EVENTS } from '../calendar/data'
 import { productById, ProductTag, firstName } from './bits'
 import { addRequest } from '../tickets/store'
 import { CUSTOMERS } from '../../data/mock'
-import { requestHref, cardLink } from './links'
+import { requestHref, cardLink, threadHref } from './links'
+import { addTask } from '../../data/tasks'
+import { CardModal, BugModal, TranscriptModal, DateTimeModal, ConfirmModal, whenLabel, bucketOf } from './headerParts'
 
-const ICONS = { mail: Mail, calendar: CalendarDays, ticket: Ticket, card: SquareKanban, search: ScanSearch, sparkles: Sparkles, user: UserRound, moon: Moon, video: Video, check: CircleCheck, merge: Merge, ban: Ban, task: CircleCheck, tag: TagIcon, shop: ShoppingBag, split: Split, megaphone: Megaphone, clock: Clock, bell: Bell, pay: CreditCard }
+const ICONS = { mail: Mail, calendar: CalendarDays, ticket: Ticket, card: SquareKanban, search: ScanSearch, sparkles: Sparkles, user: UserRound, moon: Moon, video: Video, check: CircleCheck, merge: Merge, ban: Ban, task: CircleCheck, tag: TagIcon, shop: ShoppingBag, split: Split, megaphone: Megaphone, clock: Clock, bell: Bell, pay: CreditCard, bug: Bug, browse: MousePointer2, star: Star }
 const ME = 'Rafi Hasan'
 const AGENTS = TEAM.filter((m) => m.team === 'Support' || m.role === 'Manager')
 const SNOOZE = ['In 1 hour', 'Tomorrow 09:00', 'Thu 19 Nov', 'Until customer replies']
@@ -28,8 +41,16 @@ const CANNED = {
   '/refund-policy': 'Refunds for duplicate or incorrect charges go back to the original payment method within 5 to 10 business days.',
   '/hours': 'Our support team is online 24 hours on weekdays across three shifts. Weekend replies may take a few hours.',
 }
+const REMIND = ['In 1 hour', 'Today 15:00', 'Tomorrow 09:00']
+const STATUS_LABEL = { open: 'Open', pending: 'Pending', snoozed: 'Snoozed', resolved: 'Resolved' }
 const LATER = ['Today 13:00', 'Today 16:00', 'Tomorrow 09:00', 'Mon 23 Nov, 09:00']
 let nextCard = 266
+let nextMid = 1
+let nextBooking = 1
+let nextMeeting = 1
+// Day a message belongs to, for the dividers. Times without a date are today (the demo's 17 Nov).
+const dayOf = (at) => (!at ? null : /^\d+ \w+,/.test(at) && !at.startsWith('17 Nov,') ? at.split(',')[0] : 'Today')
+const dayLabel = (d) => (d === '16 Nov' ? 'Yesterday' : d)
 const BOARD_PREFIX = { 'Web App': 'WEB', 'Mobile App': 'MOB', 'Billing board': 'PAY' }
 
 // Turn "Request #1042" / "card WEB-239" in system notes into links to Requests / Projects.
@@ -45,21 +66,56 @@ const withMentions = (text) =>
   text.split(/(@[A-Z][a-z]+ [A-Z][a-z]+)/g).map((part, i) =>
     part.startsWith('@') ? <b key={i} className="inbox-mention">{part}</b> : part)
 
-export default function Conversation({ t, view, backlogItem, update, addEvent, clearBacklog, merge, split, allThreads, sideOpen, onToggleSide }) {
-  const [mode, setMode] = useState('reply')
-  const [text, setText] = useState('')
-  const [files, setFiles] = useState([])
-  const [showOriginal, setShowOriginal] = useState(false)
+export default function Conversation({ t, view, backlogItem, update, addEvent, clearBacklog, merge, split, allThreads, sideOpen, onToggleSide, onBack, insert }) {
+  // The draft (text, mode, files) is kept per conversation, so switching away and back keeps it.
+  const [draft0] = useState(() => getDraft(t.id))
+  const [mode, setMode] = useState(draft0.mode)
+  const [text, setText] = useState(draft0.text)
+  const [files, setFiles] = useState(draft0.files)
+  useEffect(() => { saveDraft(t.id, { text, mode, files }) }, [t.id, text, mode, files])
+  const [caret, setCaret] = useState(draft0.text.length)
+  const [pop, setPop] = useState(null) // popup opened from a toolbar button: emoji | replies
+  const [active, setActive] = useState(0)
+  const [dismissed, setDismissed] = useState(null)
+  const [rich, setRich] = useState(true)
+  const [rec, setRec] = useState(false)
+  const [quote, setQuote] = useState(null)
+  const [dragging, setDragging] = useState(false)
+  const [mail, setMail] = useState(() => ({ from: (MAILBOXES[t.product] ?? [MAILBOX[t.product]])[0], cc: '', bcc: '', more: false, subject: `Re: ${(t.subject ?? '').replace(/^Re: /, '')}` }))
+  const [editIdx, setEditIdx] = useState(null)
+  const [delIdx, setDelIdx] = useState(null)
+  const [schedIdx, setSchedIdx] = useState(null)
+  const [taskTitle, setTaskTitle] = useState(null)
+  const [origShown, setOrigShown] = useState({})
+  const [replies] = useStore(savedRepliesStore)
+  const [trSettings] = useStore(translationStore)
+  const [translating, setTranslating] = useState({}) // message index → true while "translating"
+  const [trReply, setTrReply] = useState(!!t.translateOn) // translate the reply before sending
+  const threadRef = useRef(null)
+  const fileRef = useRef(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [mergeOpen, setMergeOpen] = useState(false)
   const [schedOpen, setSchedOpen] = useState(false)
   const [tplOpen, setTplOpen] = useState(false)
   const [productOpen, setProductOpen] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
+  const [dialog, setDialog] = useState(null) // card | bug | transcript | snooze | remind | block
   const endRef = useRef(null)
   const taRef = useRef(null)
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }) }, [t.messages.length])
+  // Chat box height: 2 lines to start, grows to 10, then scrolls.
+  useLayoutEffect(() => {
+    const el = taRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 238)}px`
+  }, [text, mode, rec])
+  // Copilot › Share puts the article in the chat box instead of sending it.
+  useEffect(() => {
+    if (!insert || insert.id !== t.id) return
+    setMode('reply'); setText((x) => (x ? `${x}\n${insert.text}` : insert.text)); taRef.current?.focus()
+  }, [insert?.n]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const product = productById(t.product)
   const ch = channelById(t.channel)
@@ -68,30 +124,205 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
   const canShop = t.product === 'acme-store'
   const address = isEmail ? t.contact.email : t.contact.handle
   const sys = (icon, txt, vis = 'agent') => ({ k: 'sys', vis, icon, text: txt, at: 'Just now' })
-  const slashQuery = text.startsWith('/') && !text.includes(' ') ? text.toLowerCase() : null
-  const slashItems = slashQuery != null ? SLASH.filter((s) => s.cmd.startsWith(slashQuery)) : []
+  const boxes = MAILBOXES[t.product] ?? [MAILBOX[t.product]]
+  // A reply goes out by email in an email conversation, or when a chat visitor is offline and has an email.
+  const byEmail = isEmail || (t.channel === 'chat' && !t.online && !!t.contact.email)
+  const formatting = FORMATTING[t.channel] ?? 'rich'
+  const canVoice = !['email', 'sms'].includes(t.channel)
+
+  // Typing shortcuts: / commands (at the start), @ people (switches to Note), ! saved replies.
+  const trigger = (() => {
+    if (pop || rec) return null
+    if (text.startsWith('/') && !text.includes(' ')) return { kind: 'slash', query: text.toLowerCase(), start: 0 }
+    const m = text.slice(0, caret).match(/(^|\s)([@!])([\w-]*)$/)
+    return m ? { kind: m[2] === '@' ? 'mention' : 'reply', query: m[3].toLowerCase(), start: caret - m[3].length - 1 } : null
+  })()
+  const trigKey = trigger ? `${trigger.kind}:${trigger.start}` : null
+  const replyItems = (q) => replies.filter((r) => (r.name + r.text).toLowerCase().includes(q)).map((r) => ({ key: r.id, title: `!${r.name}`, desc: r.text, mono: true, text: r.text }))
+  const menu = pop === 'replies' ? { kind: 'reply', label: 'Saved replies', items: replyItems(''), empty: 'No saved replies yet. Add them in Settings.' }
+    : !trigger || dismissed === trigKey ? null
+      : trigger.kind === 'slash' ? { kind: 'slash', label: 'Commands', items: SLASH.filter((x) => x.cmd.startsWith(trigger.query)).map((x) => ({ key: x.cmd, title: x.cmd, desc: x.desc, mono: true })), empty: '' }
+        : trigger.kind === 'mention' ? { kind: 'mention', label: 'Mention a teammate', items: TEAM.filter((p) => p.name !== ME && p.name.toLowerCase().includes(trigger.query)).map((p) => ({ key: p.name, title: p.name, desc: p.role, avatar: p.name, presence: p.status })), empty: 'No teammate found.' }
+          : { kind: 'reply', label: 'Saved replies', items: replyItems(trigger.query), empty: 'No saved reply matches.' }
+  const menuOpen = !!menu && (menu.items.length > 0 || menu.kind !== 'slash')
+  useEffect(() => { setActive(0) }, [menu?.kind, trigger?.query])
+  useEffect(() => { if (trigger?.kind === 'mention' && mode !== 'note') setMode('note') }, [trigger?.kind]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Selection to restore once React has written the new text (insert, format, pick from a popup).
+  const pendingSel = useRef(null)
+  const setSel = (start, end = start) => { pendingSel.current = [start, end]; setCaret(end) }
+  useLayoutEffect(() => {
+    const el = taRef.current
+    if (!el || !pendingSel.current) return
+    el.focus(); el.setSelectionRange(...pendingSel.current); pendingSel.current = null
+  })
+  const insertAtCaret = (str) => {
+    const el = taRef.current
+    const a = el?.selectionStart ?? text.length
+    const b = el?.selectionEnd ?? text.length
+    setText(text.slice(0, a) + str + text.slice(b)); setSel(a + str.length)
+  }
+  const replaceToken = (str) => { setText(text.slice(0, trigger.start) + str + text.slice(caret)); setSel(trigger.start + str.length) }
+  const pickItem = (it) => {
+    if (menu.kind === 'slash') return runSlash(it.key)
+    if (menu.kind === 'mention') return replaceToken(`@${it.key} `)
+    if (pop === 'replies') { setPop(null); return insertAtCaret(it.text) }
+    replaceToken(it.text)
+  }
+  const format = (kind) => {
+    const el = taRef.current
+    const r = applyFormat(kind, text, el.selectionStart, el.selectionEnd)
+    setText(r.text); setSel(r.start, r.end)
+  }
+  const addFiles = (list) => { const fs = [...list].map(toAttachment); if (fs.length) setFiles((cur) => [...cur, ...fs]) }
+
+  const setMsg = (mid, patch) => update(t.id, (x) => ({ ...x, messages: x.messages.map((m) => (m.mid === mid ? { ...m, ...patch } : m)) }))
+  // Sent → delivered → read. Read only when the customer is online to see it.
+  const track = (mid) => {
+    setTimeout(() => setMsg(mid, { status: 'delivered' }), 1200)
+    if (t.online) setTimeout(() => setMsg(mid, { status: 'read' }), 4000)
+  }
+  const reopenIf = t.status === 'resolved' || t.status === 'snoozed' ? 'open' : t.status
+  const canSend = !!text.trim() || files.length > 0
 
   const send = () => {
-    if (!text.trim()) return
+    if (!canSend) return
+    const extra = { ...(files.length ? { files } : {}), ...(quote ? { quote } : {}) }
     if (mode === 'reply') {
-      addEvent(t.id, { k: 'out', by: ME, text: text.trim(), at: 'Just now' }, { snippet: text.trim(), status: t.status === 'resolved' || t.status === 'snoozed' ? 'open' : t.status, draft: null })
-      clearBacklog(t.id)
+      const body = formatForChannel(text.trim(), formatting)
+      const mid = nextMid++
+      const email = isEmail ? { from: mail.from, cc: mail.cc.trim() || undefined, bcc: mail.bcc.trim() || undefined, subject: mail.subject.trim() && mail.subject.trim() !== `Re: ${t.subject}` ? mail.subject.trim() : undefined } : {}
+      const tr = t.lang && trReply && body ? { orig: fakeTranslate(body, t.lang), sentLang: t.lang } : {}
+      addEvent(t.id, { k: 'out', by: ME, text: body, at: 'Just now', mid, status: 'sent', ...extra, ...email, ...tr }, { snippet: body || `Attachment: ${files[0].name}`, status: reopenIf, draft: null })
+      clearBacklog(t.id); track(mid)
     } else {
-      addEvent(t.id, { k: 'note', by: ME, text: text.trim(), at: 'Just now' })
+      addEvent(t.id, { k: 'note', by: ME, text: text.trim(), at: 'Just now', ...extra })
     }
-    setText(''); setFiles([])
+    setText(''); setFiles([]); setQuote(null); setDialog(null)
   }
+  // Enter sends everywhere. A reply that goes out by email asks first, like Crisp.
+  const trySend = () => { if (!canSend) return; if (mode === 'reply' && byEmail) setDialog('email'); else send() }
+
+  const sendVoice = (secs) => {
+    const mid = nextMid++
+    addEvent(t.id, { k: 'out', by: ME, text: '', voice: { secs }, at: 'Just now', mid, status: 'sent' }, { snippet: 'Voice message', status: reopenIf })
+    setRec(false); track(mid)
+  }
+  const sendArticle = (a) => {
+    addEvent(t.id, { k: 'article', article: a, by: ME, at: 'Just now' }, { snippet: `Help article: ${a.title}`, status: reopenIf })
+    setDialog(null)
+  }
+  // Booking slots: the card waits, then (demo) the customer picks the first slot a few seconds later.
+  const setBooking = (id, fn, ev, patch) => update(t.id, (x) => {
+    const hit = x.messages.find((m) => m.k === 'slots' && m.booking?.id === id)
+    if (!hit) return x
+    const next = fn(hit.booking)
+    if (!next) return x
+    const messages = x.messages.map((m) => (m === hit ? { ...m, booking: next } : m))
+    return { ...x, ...(patch ? patch(x, next) : {}), messages: ev ? [...messages, ev(next)] : messages }
+  })
+  const sendBooking = (b) => {
+    const id = `bk${nextBooking++}`
+    addEvent(t.id, { k: 'slots', booking: { ...b, id }, by: ME, at: 'Just now' }, { snippet: `Booking link: ${b.type}`, status: reopenIf })
+    setDialog(null)
+    setTimeout(() => setBooking(id, (bk) => (bk.state === 'waiting' ? { ...bk, state: 'booked', booked: bk.slots[0] } : null),
+      (bk) => sys('calendar', `Call booked: ${bk.type} on ${bk.booked} · meeting link sent`, 'customer'),
+      (x, bk) => ({ contact: { ...x.contact, linked: { ...x.contact.linked, meetings: [...x.contact.linked.meetings, { title: bk.type, when: bk.booked }] } } })), 6000)
+  }
+  const cancelBooking = (id) => setBooking(id, (bk) => ({ ...bk, state: 'cancelled' }), (bk) => sys('calendar', `${bk.type} ${bk.booked ? 'booking' : 'booking link'} cancelled by ${ME}`, 'customer'))
+
+  // Meeting. Start now: a card with Join that shows Live, then Ended with the duration.
+  // Schedule: an invite card, and the meeting goes on the calendar.
+  const setCard = (key, id, patch, ev) => update(t.id, (x) => ({ ...x, messages: [...x.messages.map((m) => (m[key]?.id === id ? { ...m, [key]: { ...m[key], ...patch } } : m)), ...(ev ? [ev] : [])] }))
+  const startMeeting = () => {
+    addEvent(t.id, { k: 'meeting', meeting: { id: `mt${nextMeeting++}`, state: 'live', startedAt: Date.now() }, by: ME, at: 'Just now' }, { snippet: 'Meeting started', status: reopenIf })
+  }
+  const endMeeting = (mt) => {
+    const dur = Math.max(1, Math.round((Date.now() - mt.startedAt) / 1000))
+    setCard('meeting', mt.id, { state: 'ended', dur }, sys('video', `Meeting ended by ${ME} · ${durLabel(dur)}`, 'customer'))
+  }
+  const scheduleMeeting = (value) => {
+    const [date, time] = value.split('T')
+    const [, mo, day] = date.split('-').map(Number)
+    const [h, min] = time.split(':').map(Number)
+    const event = `mt-${Date.now()}`
+    const when = whenLabel(value)
+    EVENTS.push({ id: event, date: [mo - 1, day], start: h + min / 60, dur: 0.5, title: `Meeting · ${t.name}`, cal: 'me', kind: 'booked', type: 'Support call', where: 'native', with: [t.name], host: ME, contact: t.name })
+    update(t.id, (x) => ({
+      ...x, snippet: `Meeting invite: ${when}`,
+      messages: [...x.messages, { k: 'meeting', meeting: { id: `mt${nextMeeting++}`, state: 'scheduled', when, event }, by: ME, at: 'Just now' }],
+      contact: { ...x.contact, linked: { ...x.contact.linked, meetings: [...x.contact.linked.meetings, { title: 'Meeting', when, event }] } },
+    }))
+    setDialog(null)
+  }
+  // Request feedback: a 1–5 rating card. (Demo) the customer answers a few seconds later.
+  const requestFeedback = () => {
+    const id = `rt${nextMeeting++}`
+    addEvent(t.id, { k: 'rating', rating: { id, score: null }, by: ME, at: 'Just now' }, { snippet: 'Feedback requested' })
+    setTimeout(() => update(t.id, (x) => ({
+      ...x, csat: 5,
+      messages: [...x.messages.map((m) => (m.rating?.id === id ? { ...m, rating: { ...m.rating, score: 5 } } : m)), { k: 'csat', score: 5, text: '' }],
+    })), 5000)
+  }
+  const canBrowse = t.channel === 'chat' && t.online
 
   const sendLater = (when) => {
-    if (!text.trim()) return
-    addEvent(t.id, { k: 'scheduled', by: ME, text: text.trim(), when, at: 'Just now' })
-    setText(''); setFiles([]); setSchedOpen(false)
+    if (!canSend) return
+    addEvent(t.id, { k: 'scheduled', by: ME, text: formatForChannel(text.trim(), formatting), when, at: 'Just now', ...(files.length ? { files } : {}) })
+    setText(''); setFiles([]); setQuote(null); setSchedOpen(false)
   }
   const cancelScheduled = (idx) => update(t.id, (x) => ({ ...x, messages: [...x.messages.filter((_, i) => i !== idx), sys('clock', `Scheduled message cancelled by ${ME}`)] }))
   const sendScheduledNow = (idx) => update(t.id, (x) => {
     const m = x.messages[idx]
-    return { ...x, snippet: m.text, messages: [...x.messages.filter((_, i) => i !== idx), { k: 'out', by: m.by, text: m.text, at: 'Just now' }] }
+    return { ...x, snippet: m.text, messages: [...x.messages.filter((_, i) => i !== idx), { k: 'out', by: m.by, text: m.text, files: m.files, at: 'Just now' }] }
   })
+  const editScheduled = (when, body) => { update(t.id, (x) => ({ ...x, messages: x.messages.map((m, i) => (i === schedIdx ? { ...m, when, text: body } : m)) })); setSchedIdx(null) }
+
+  // Edit and delete, for the operator's own messages and notes.
+  const saveEdit = (body) => { update(t.id, (x) => ({ ...x, messages: x.messages.map((m, i) => (i === editIdx ? { ...m, text: body, edited: true } : m)) })); setEditIdx(null) }
+  const deleteMsg = () => { update(t.id, (x) => ({ ...x, messages: x.messages.filter((_, i) => i !== delIdx) })); setDelIdx(null) }
+  const taskSaved = (res) => { addEvent(t.id, sys('task', `Task added to My work: ${res.task.title}`)); setTaskTitle(null) }
+  const actionsFor = (m, i) => {
+    const mine = m.by === ME && (m.k === 'out' || m.k === 'note') && !m.voice
+    return [
+      m.text && { icon: Copy, label: 'Copy', onClick: () => navigator.clipboard?.writeText(m.text) },
+      m.k !== 'note' && m.text && { icon: Reply, label: 'Quote reply', onClick: () => { setQuote({ who: m.k === 'in' ? t.name : m.by ?? 'AI agent', text: m.text.replace(/\s+/g, ' ').slice(0, 140) }); setMode('reply'); taRef.current?.focus() } },
+      m.text && { icon: ListPlus, label: 'Create task', onClick: () => setTaskTitle(m.text.replace(/\s+/g, ' ').slice(0, 80)) },
+      m.orig && m.k === 'in' && !m.tr && { icon: Languages, label: 'Translate', onClick: () => markTranslated([i]) },
+      m.orig && (m.tr || m.k !== 'in') && { icon: Languages, label: origShown[i] ? 'Hide original' : 'Show original', onClick: () => toggleOrig(i) },
+      m.k === 'in' && { icon: Split, label: 'Split into new conversation', onClick: () => split(t.id, i) },
+      mine && { icon: Pencil, label: 'Edit', sep: true, onClick: () => setEditIdx(i) },
+      mine && { icon: Trash2, label: 'Delete', danger: true, onClick: () => setDelIdx(i) },
+    ]
+  }
+  // Translation, like Crisp: a message is translated when it comes on screen (more as you scroll up),
+  // never the whole thread in one go unless "Translate all" is used.
+  const markTranslated = (idxs) => {
+    const todo = idxs.filter((i) => t.messages[i]?.orig && !t.messages[i].tr)
+    if (!todo.length) return
+    setTranslating((x) => ({ ...x, ...Object.fromEntries(todo.map((i) => [i, true])) }))
+    setTimeout(() => {
+      update(t.id, (x) => ({ ...x, messages: x.messages.map((m, i) => (todo.includes(i) && m.orig ? { ...m, tr: true } : m)) }))
+      setTranslating((x) => { const n = { ...x }; todo.forEach((i) => delete n[i]); return n })
+    }, 600)
+  }
+  const translateAll = () => markTranslated(t.messages.map((m, i) => (m.k === 'in' && m.orig ? i : -1)).filter((i) => i >= 0))
+  const waitingTr = t.messages.filter((m) => m.k === 'in' && m.orig && !m.tr).length
+  useEffect(() => {
+    const root = threadRef.current
+    if (!t.translateOn || !root || !waitingTr) return
+    const seen = new IntersectionObserver((entries) => {
+      const idxs = entries.filter((e) => e.isIntersecting).map((e) => Number(e.target.dataset.tr))
+      if (idxs.length) markTranslated(idxs)
+    }, { root, threshold: 0.4 })
+    root.querySelectorAll('[data-tr]').forEach((el) => seen.observe(el))
+    return () => seen.disconnect()
+  }, [t.translateOn, waitingTr, t.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleOrig = (i) => setOrigShown((o) => ({ ...o, [i]: !o[i] }))
+
+  // Delivered once sent; read when the customer has answered since.
+  const statusOf = (m, i) => (m.k !== 'out' || !m.by ? null : m.status ?? (t.messages.slice(i + 1).some((x) => x.k === 'in') ? 'read' : 'delivered'))
+
   const sendTemplate = (tpl, body) => {
     addEvent(t.id, { k: 'out', by: ME, text: body, template: tpl.id, at: 'Just now' }, { snippet: body })
     setTplOpen(false)
@@ -124,34 +355,70 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
     if (action === 'resend') addEvent(t.id, sys('pay', `Payment link ${pid} resent to ${firstName(t.name)} by ${ME}`, 'customer'))
   }
 
-  const addTag = (tag) => update(t.id, (x) => ({ ...x, convTags: x.convTags.includes(tag) ? x.convTags : [...x.convTags, tag] }))
-  const removeTag = (tag) => update(t.id, (x) => ({ ...x, convTags: x.convTags.filter((g) => g !== tag) }))
   const toggleFollow = () => addEvent(t.id, sys('bell', t.following ? `${ME} stopped following` : `${ME} is following · notified on every new message`), { following: !t.following })
 
   const runSlash = (cmd) => {
     setText('')
     if (cmd === '/create-ticket') return setCreateOpen(true)
     if (cmd === '/payment') return setPayOpen(true)
-    if (cmd === '/book-call') return addEvent(t.id, { k: 'slots', at: 'Just now' })
-    if (cmd === '/meet') return addEvent(t.id, sys('video', `Native meeting started by ${ME} · link sent to ${firstName(t.name)}`, 'customer'))
-    if (cmd === '/create-task') return addEvent(t.id, sys('task', `Task added to My Work: Follow up with ${firstName(t.name)} · due today`))
-    if (cmd === '/kb') { const kb = KB_BY_PRODUCT[t.product] ?? KB_BY_PRODUCT['acme-crm']; return setText(`This guide should help: "${KB_ARTICLES[kb.items[0]]}" help.acme.com/a/${kb.slug}`) }
+    if (cmd === '/book-call') return setDialog('booking')
+    if (cmd === '/meet') return startMeeting()
+    if (cmd === '/create-task') return setTaskTitle(`Follow up with ${t.name}`)
+    if (cmd === '/kb') return setDialog('kb')
     if (CANNED[cmd]) setText(CANNED[cmd])
     taRef.current?.focus()
   }
 
   const onKey = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      if (slashItems.length) runSlash(slashItems[0].cmd)
-      else send()
+    if (menuOpen && menu.items.length) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); return setActive((i) => (i + 1) % menu.items.length) }
+      if (e.key === 'ArrowUp') { e.preventDefault(); return setActive((i) => (i - 1 + menu.items.length) % menu.items.length) }
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); return pickItem(menu.items[Math.min(active, menu.items.length - 1)]) }
     }
+    if (e.key === 'Escape' && (menuOpen || pop)) { e.stopPropagation(); setPop(null); return setDismissed(trigKey) }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); trySend() }
   }
 
   const assign = (name) => addEvent(t.id, sys('user', name ? `Assigned to ${name} by ${ME}` : 'Assigned by round-robin to Rafi Hasan (on shift)'), { assignee: name ?? ME })
   const snooze = (until) => addEvent(t.id, sys('moon', `Snoozed until ${until.replace('Until customer replies', 'the customer replies')}`), { status: 'snoozed', snoozedUntil: until })
-  const resolve = () => addEvent(t.id, sys('check', `Conversation resolved by ${ME} · CSAT survey sent`, 'customer'), { status: 'resolved' })
+  const assignTeam = (team) => addEvent(t.id, sys('user', `Assigned to the ${team} team by ${ME}`), { assignee: null, team })
+  const resolve = (survey = true) => addEvent(t.id, sys('check', `Conversation resolved by ${ME}${survey ? ' · CSAT survey sent' : ' · no survey sent'}`, survey ? 'customer' : 'agent'), { status: 'resolved' })
   const reopen = () => addEvent(t.id, sys('user', `Reopened by ${ME}`), { status: 'open' })
+  const setStatus = (st) => {
+    if (st === t.status) return
+    if (st === 'resolved') return resolve()
+    if (st === 'open') return reopen()
+    addEvent(t.id, sys('clock', `Marked as pending by ${ME} · waiting on the customer`), { status: 'pending' })
+  }
+  // A reminder is a task with a reminder time, linked to this conversation (My work).
+  const remind = (when, bucket = when.startsWith('Tomorrow') ? 'upcoming' : 'today') => {
+    const label = when === 'In 1 hour' ? 'Today 11:40' : when
+    addTask({
+      title: `Follow up with ${t.name}`, type: 'comment', bucket, due: label.replace(/^Today /, ''), remind: label,
+      source: `Conversation · ${t.name} · ${product.name}`, href: threadHref(t), linkLabel: `${t.name} · ${t.snippet}`.slice(0, 90),
+    })
+    addEvent(t.id, sys('bell', `Reminder set for ${label} by ${ME} · task added to My work`))
+    setDialog(null)
+  }
+  const sendTranscript = (email) => {
+    addEvent(t.id, sys('mail', `Transcript emailed to ${email} by ${ME}`, 'customer'))
+    setDialog(null)
+  }
+  const who = t.channel === 'chat' ? 'Visitor' : 'Contact'
+  const setBlocked = (on) => { addEvent(t.id, sys('ban', `${who} ${on ? 'blocked' : 'unblocked'} by ${ME}`), { blocked: on }); setDialog(null) }
+  const createCard = (f) => {
+    const id = `${BOARD_PREFIX[f.board]}-${nextCard++}`
+    update(t.id, (x) => ({
+      ...x,
+      messages: [...x.messages, sys('card', `Card ${id} added to ${f.board} · ${f.column}`)],
+      contact: { ...x.contact, linked: { ...x.contact.linked, cards: [...x.contact.linked.cards, { id, title: f.title, status: f.column }] } },
+    }))
+    setDialog(null)
+  }
+  const reportBug = (f) => {
+    addEvent(t.id, sys('bug', `Bug reported with Skreno by ${ME}: ${f.title} · ${f.severity}${f.rec ? ' · screen recording attached' : ''}`))
+    setDialog(null)
+  }
   const setProduct = (id) => {
     if (id === t.product) return
     const p = productById(id)
@@ -192,46 +459,43 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
 
   return (
     <div className="inbox-conv">
-      {/* header */}
+      {/* header: one row (name, status, product, channel, then actions) */}
       <div className="inbox-conv-head">
-        <div className="grow" style={{ minWidth: 0 }}>
-          <div className="row" style={{ gap: 10 }}>
-            <h2 className="ez-section-title truncate">{t.name}</h2>
-            {statusBadge}
-            {t.viewing && <span className="inbox-collide"><Eye size={14} strokeWidth={1.8} aria-hidden="true" />{t.viewing.split(' ')[0]} is viewing</span>}
-          </div>
-          <div className="inbox-conv-sub">
-            <Menu width={220} trigger={<button type="button" className="inbox-prod-btn" aria-label={`Product: ${product.name}. Move thread`}><ProductTag id={t.product} /><ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" /></button>}>
-              <MenuLabel>Move thread to product</MenuLabel>
-              {PRODUCTS.map((p) => (
-                <MenuItem key={p.id} onClick={() => setProduct(p.id)} right={p.id === t.product ? <Check size={14} strokeWidth={1.8} /> : null}>
-                  <ProductTag id={p.id} />
-                </MenuItem>
-              ))}
-            </Menu>
-            <span className="inbox-conv-ch">
-              <ChannelIcon id={t.channel} boxed={false} size={14} />
-              <span className="truncate" title={waRoute(t) ? `Came in on WhatsApp ${t.waRoute === 'twilio' ? 'through Twilio' : 'through the Meta Cloud API'}` : undefined}>
-                {ch.label}{waRoute(t) ? ` · ${waRoute(t)}` : ''}{address && t.channel !== 'chat' ? ` · ${address}` : ''} · {t.contact.country}
-              </span>
-            </span>
-            {t.ad && <AdChip ad={t.ad} />}
-          </div>
-          <div className="inbox-conv-tags">
-            {t.convTags.map((g) => <Tag key={g} onRemove={() => removeTag(g)}># {g}</Tag>)}
-            <Menu width={200} trigger={<button type="button" className="inbox-addtag"><Plus size={12} strokeWidth={1.8} aria-hidden="true" />Tag</button>}>
-              <MenuLabel>Conversation tags</MenuLabel>
-              {CONV_TAGS.map((g) => (
-                <MenuItem key={g} onClick={() => (t.convTags.includes(g) ? removeTag(g) : addTag(g))} right={t.convTags.includes(g) ? <Check size={14} strokeWidth={1.8} /> : null}># {g}</MenuItem>
-              ))}
-            </Menu>
-          </div>
+        <Button size="sm" variant="ghost" iconOnly icon={ArrowLeft} aria-label="Back to conversations" className="inbox-back" onClick={onBack} />
+        <div className="inbox-conv-id">
+          <h2 className="ez-section-title truncate">{t.name}</h2>
+          <Menu width={200} trigger={
+            <button type="button" className={cx('inbox-status', `is-${t.status}`)} aria-label={`Status: ${STATUS_LABEL[t.status]}. Change`}>
+              {STATUS_LABEL[t.status]}<ChevronDown size={12} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          }>
+            <MenuLabel>Status</MenuLabel>
+            {['open', 'pending', 'resolved'].map((st) => (
+              <MenuItem key={st} onClick={() => setStatus(st)} right={t.status === st ? <Check size={14} strokeWidth={1.8} /> : null}>{STATUS_LABEL[st]}</MenuItem>
+            ))}
+          </Menu>
+          {t.blocked && <Chip tone="bad">Blocked</Chip>}
+          <span className="inbox-cq-mid"><Menu width={220} trigger={<button type="button" className="inbox-prod-btn" aria-label={`Product: ${product.name}. Move thread`}><ProductTag id={t.product} short /><ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" /></button>}>
+            <MenuLabel>Move thread to product</MenuLabel>
+            {PRODUCTS.map((p) => (
+              <MenuItem key={p.id} onClick={() => setProduct(p.id)} right={p.id === t.product ? <Check size={14} strokeWidth={1.8} /> : null}>
+                <ProductTag id={p.id} />
+              </MenuItem>
+            ))}
+          </Menu></span>
+          <span className="inbox-conv-ch inbox-cq-mid" title={[ch.label, waRoute(t), address && t.channel !== 'chat' ? address : null, t.contact.country].filter(Boolean).join(' · ')}>
+            <ChannelIcon id={t.channel} boxed={false} size={14} />
+            <span className="truncate inbox-cq-wide">{ch.label}{waRoute(t) ? ` · ${waRoute(t)}` : ''}{address && t.channel !== 'chat' ? ` · ${address}` : ''}</span>
+          </span>
+          {t.ad && <span className="inbox-cq-wide"><AdChip ad={t.ad} /></span>}
+          {t.viewing && <span className="inbox-collide"><Eye size={14} strokeWidth={1.8} aria-hidden="true" />{t.viewing.split(' ')[0]} is viewing</span>}
+          {t.replying && <span className="inbox-collide"><span className="inbox-dots" aria-hidden="true"><i /><i /><i /></span>{t.replying.split(' ')[0]} is replying…</span>}
         </div>
         <div className="inbox-conv-actions">
           <Menu align="right" width={240} trigger={
-            <Button size="sm" className="inbox-assign" aria-label={t.assignee ? `Assigned to ${t.assignee}. Reassign` : 'Assign'}>
-              {t.assignee ? <Avatar name={t.assignee} size={20} /> : <UserPlus strokeWidth={1.8} aria-hidden="true" />}
-              <span className="inbox-hide-sm">{t.assignee ? t.assignee.split(' ')[0] : 'Assign'}</span>
+            <Button size="sm" className="inbox-assign" aria-label={t.assignee ? `Assigned to ${t.assignee}. Reassign` : t.team ? `Assigned to the ${t.team} team. Reassign` : 'Assign'}>
+              {t.assignee ? <Avatar name={t.assignee} size={20} /> : t.team ? <UsersRound strokeWidth={1.8} aria-hidden="true" /> : <UserPlus strokeWidth={1.8} aria-hidden="true" />}
+              <span className="inbox-cq-wide">{t.assignee ? t.assignee.split(' ')[0] : t.team ?? 'Assign'}</span>
             </Button>
           }>
             <MenuLabel>Assign to</MenuLabel>
@@ -241,31 +505,62 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
               </MenuItem>
             ))}
             <MenuSep />
+            <MenuLabel>Teams</MenuLabel>
+            {ROUTING_TEAMS.map((g) => (
+              <MenuItem key={g.id} icon={UsersRound} onClick={() => assignTeam(g.name)} right={!t.assignee && t.team === g.name ? <Check size={14} strokeWidth={1.8} /> : null}>{g.name}</MenuItem>
+            ))}
+            <MenuSep />
             <MenuItem icon={RotateCcw} onClick={() => assign(null)}>Round-robin (on shift)</MenuItem>
           </Menu>
-          <Button size="sm" variant="ghost" iconOnly icon={t.following ? BellOff : Bell} aria-label={t.following ? 'Unfollow' : 'Follow'} title={t.following ? 'Following. Click to unfollow' : 'Follow: get notified on every new message'}
-            className={t.following ? 'inbox-on' : ''} onClick={toggleFollow} />
+          <Menu align="right" width={200} trigger={<Button size="sm" variant="ghost" iconOnly icon={Video} aria-label="Meeting" />}>
+            <MenuLabel>Meeting</MenuLabel>
+            <MenuItem icon={Video} onClick={startMeeting}>Start now</MenuItem>
+            <MenuItem icon={CalendarDays} onClick={() => setDialog('meeting')}>Schedule</MenuItem>
+          </Menu>
+          <Menu align="right" width={220} trigger={<Button size="sm" variant="ghost" iconOnly icon={AlarmClock} aria-label="Remind me" />}>
+            <MenuLabel>Remind me</MenuLabel>
+            {REMIND.map((w) => <MenuItem key={w} onClick={() => remind(w)}>{w}</MenuItem>)}
+            <MenuSep />
+            <MenuItem icon={CalendarDays} onClick={() => setDialog('remind')}>Pick date and time</MenuItem>
+          </Menu>
           {t.status !== 'resolved' && (
-            <Menu align="right" width={200} trigger={<Button size="sm" variant="ghost" iconOnly icon={Moon} aria-label="Snooze" />}>
+            <Menu align="right" width={220} trigger={<Button size="sm" variant="ghost" iconOnly icon={Moon} aria-label="Snooze" />}>
               <MenuLabel>Snooze until</MenuLabel>
-              {SNOOZE.map((s) => <MenuItem key={s} onClick={() => snooze(s)}>{s}</MenuItem>)}
+              {SNOOZE.map((w) => <MenuItem key={w} onClick={() => snooze(w)}>{w}</MenuItem>)}
+              <MenuSep />
+              <MenuItem icon={CalendarDays} onClick={() => setDialog('snooze')}>Pick date and time</MenuItem>
             </Menu>
           )}
           <Menu align="right" width={240} trigger={<Button size="sm" variant="ghost" iconOnly icon={Ellipsis} aria-label="More actions" />}>
             <MenuItem icon={Ticket} onClick={() => setCreateOpen(true)}>Create request</MenuItem>
-            <MenuItem icon={SquareKanban} onClick={() => addEvent(t.id, sys('card', `Card created in Stafflog by ${ME} · ${t.snippet.slice(0, 48)}`))}>Create card in Stafflog</MenuItem>
-            <MenuItem icon={Bug} onClick={() => addEvent(t.id, sys('ticket', `Bug reported with Skreno by ${ME} · screen recording attached`))}>Report bug with Skreno</MenuItem>
+            <MenuItem icon={SquareKanban} onClick={() => setDialog('card')}>Create card in Stafflog</MenuItem>
+            <MenuItem icon={Bug} onClick={() => setDialog('bug')}>Report bug with Skreno</MenuItem>
             <MenuSep />
-            <MenuItem icon={CalendarPlus} onClick={() => runSlash('/book-call')}>Send booking slots</MenuItem>
-            <MenuItem icon={Video} onClick={() => runSlash('/meet')}>Start meeting</MenuItem>
+            <MenuItem icon={CalendarPlus} onClick={() => setDialog('booking')}>Send booking slots</MenuItem>
+            <MenuItem icon={ThumbsUp} onClick={requestFeedback}>Request feedback</MenuItem>
+            {t.channel === 'chat' && <MenuItem icon={MousePointer2} disabled={!canBrowse} title={canBrowse ? undefined : 'The visitor is not on the site right now'} onClick={() => setDialog('browse')}>Magic browse</MenuItem>}
             <MenuItem icon={Merge} onClick={() => setMergeOpen(true)}>Merge threads</MenuItem>
-            {t.translate && <MenuItem icon={Languages} onClick={() => setShowOriginal((s) => !s)}>{showOriginal ? 'Hide original text' : 'Show original text'}</MenuItem>}
+            <MenuItem icon={t.following ? BellOff : Bell} onClick={toggleFollow}>{t.following ? 'Unfollow' : 'Follow'}</MenuItem>
+            <MenuItem icon={Mail} onClick={() => { update(t.id, (x) => ({ ...x, unread: true })); onBack?.() }}>Mark as unread</MenuItem>
+            <MenuItem icon={MailCheck} onClick={() => (t.contact.email ? sendTranscript(t.contact.email) : setDialog('transcript'))}>Send transcript</MenuItem>
+            {t.lang && <MenuItem icon={Languages} onClick={() => update(t.id, (x) => ({ ...x, translateOn: !x.translateOn }))} right={t.translateOn ? <Check size={14} strokeWidth={1.8} /> : null}>Translate as I read</MenuItem>}
+            {t.lang && waitingTr > 0 && <MenuItem icon={Languages} onClick={translateAll}>Translate all</MenuItem>}
             <MenuSep />
-            <MenuItem icon={Ban} danger onClick={() => addEvent(t.id, sys('ban', `${t.channel === 'chat' ? 'Visitor' : 'Contact'} blocked by ${ME}`))}>Block {t.channel === 'chat' ? 'visitor' : 'contact'}</MenuItem>
+            {t.blocked
+              ? <MenuItem icon={ShieldCheck} onClick={() => setBlocked(false)}>Unblock {who.toLowerCase()}</MenuItem>
+              : <MenuItem icon={Ban} danger onClick={() => setDialog('block')}>Block {who.toLowerCase()}</MenuItem>}
           </Menu>
           {t.status === 'resolved'
             ? <Button size="sm" onClick={reopen}>Reopen</Button>
-            : <Button size="sm" variant="primary" icon={CircleCheck} onClick={resolve}>Resolve</Button>}
+            : (
+              <span className="inbox-split">
+                <Button size="sm" variant="primary" icon={CircleCheck} onClick={() => resolve()}>Resolve</Button>
+                <Menu align="right" width={240} trigger={<Button size="sm" variant="primary" iconOnly icon={ChevronDown} aria-label="Resolve options" />}>
+                  <MenuItem icon={Star} onClick={() => resolve()}>Resolve</MenuItem>
+                  <MenuItem icon={CircleCheck} onClick={() => resolve(false)}>Resolve without survey</MenuItem>
+                </Menu>
+              </span>
+            )}
           <Button size="sm" variant="ghost" iconOnly icon={PanelRight} aria-label={sideOpen ? 'Hide details' : 'Show details'} aria-pressed={sideOpen} className={sideOpen ? 'inbox-on' : ''} onClick={onToggleSide} />
         </div>
       </div>
@@ -292,7 +587,8 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
           <div className="row wrap" style={{ marginTop: 10, gap: 6 }}>
             <Button size="sm" icon={Send} onClick={sendBacklogDraft}>Send AI draft</Button>
             <Button size="sm" variant="ghost" onClick={() => { setText(backlogItem.draft); taRef.current?.focus() }}>Edit first</Button>
-            <Button size="sm" variant="ghost" onClick={() => setCreateOpen(true)}>Create card</Button>
+            <Button size="sm" variant="ghost" onClick={() => setCreateOpen(true)}>Create request</Button>
+            <Button size="sm" variant="ghost" onClick={() => setDialog('card')}>Create card</Button>
             <Menu width={220} trigger={<Button size="sm" variant="ghost" icon={ChevronDown}>More</Button>}>
               <MenuLabel>Reassign to</MenuLabel>
               {AGENTS.filter((m) => m.name !== t.assignee).map((m) => <MenuItem key={m.name} onClick={() => { assign(m.name); clearBacklog(t.id) }}>{m.name}</MenuItem>)}
@@ -305,23 +601,35 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
           </div>
         </div>
       )}
-      {t.translate && (
-        <div className="inbox-strip"><Languages size={14} strokeWidth={1.8} aria-hidden="true" />Auto-translated from {t.translate}<button type="button" className="inbox-link" onClick={() => setShowOriginal((s) => !s)}>{showOriginal ? 'Hide original' : 'Show original'}</button></div>
+      {t.blocked && (
+        <div className="inbox-strip"><Ban size={14} strokeWidth={1.8} aria-hidden="true" />Blocked. {firstName(t.name).replace(/^t/, 'T')} cannot send new messages.<button type="button" className="inbox-link" onClick={() => setBlocked(false)}>Unblock</button></div>
       )}
       {t.status === 'snoozed' && (
         <div className="inbox-strip"><Moon size={14} strokeWidth={1.8} aria-hidden="true" />Snoozed until <span className="ez-mono">{t.snoozedUntil}</span><button type="button" className="inbox-link" onClick={() => addEvent(t.id, sys('user', `Unsnoozed by ${ME}`), { status: 'open' })}>Unsnooze</button></div>
       )}
 
-      {/* messages */}
-      <div className="ez-thread inbox-msgs">
+      {/* messages, with a divider when the day changes */}
+      <div className="ez-thread inbox-msgs" ref={threadRef}>
         {isEmail && t.subject && <h3 className="inbox-mail-subject">{t.subject}</h3>}
-        {groupNotes(t.messages).map((g) => (g.notes
-          ? <NoteGroup key={g.i} notes={g.notes} />
-          : (
-            <Message key={g.i} m={g.m} t={t} showOriginal={showOriginal} onPay={payAction}
-              onSplit={g.m.k === 'in' ? () => split(t.id, g.i) : undefined}
-              onCancel={() => cancelScheduled(g.i)} onSendNow={() => sendScheduledNow(g.i)} />
-          )))}
+        {(() => {
+          let last = null
+          return groupNotes(t.messages).map((g) => {
+            const day = dayOf((g.notes ? g.notes[0].m : g.m).at)
+            const divider = day && day !== last ? <div className="ez-event inbox-session inbox-day"><span>{dayLabel(day)}</span></div> : null
+            if (day) last = day
+            return (
+              <Fragment key={g.i}>
+                {divider}
+                {g.notes
+                  ? <NoteGroup notes={g.notes} actionsFor={actionsFor} />
+                  : (
+                    <Message m={g.m} t={t} i={g.i} showOriginal={!!origShown[g.i]} onToggleOrig={() => toggleOrig(g.i)} translating={!!translating[g.i]} onTranslate={() => markTranslated([g.i])} readLang={trSettings.lang} onPay={payAction} status={statusOf(g.m, g.i)} actions={actionsFor(g.m, g.i)}
+                      onCancel={() => cancelScheduled(g.i)} onSendNow={() => sendScheduledNow(g.i)} onEdit={() => setSchedIdx(g.i)} onCancelBooking={cancelBooking} onEndMeeting={endMeeting} />
+                  )}
+              </Fragment>
+            )
+          })
+        })()}
         {t.typing && t.online && (
           <div className="inbox-typing"><span className="inbox-dots"><i /><i /><i /></span>{firstName(t.name)} is typing: <em>{t.typing}</em></div>
         )}
@@ -330,16 +638,12 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
 
       {/* composer */}
       <div className="inbox-composer-wrap">
-        {slashItems.length > 0 && (
-          <div className="ez-menu inbox-slash" role="listbox" aria-label="Commands">
-            {slashItems.map((s, i) => (
-              <button type="button" key={s.cmd} role="option" aria-selected={i === 0} className={cx('ez-menu__item', 'inbox-slash-item', i === 0 && 'first')} onMouseDown={(e) => { e.preventDefault(); runSlash(s.cmd) }}>
-                <span className="ez-mono">{s.cmd}</span><span className="ez-meta">{s.desc}</span>
-              </button>
-            ))}
-          </div>
-        )}
-        <div className={cx('ez-composer', mode === 'note' && 'ez-composer--note')}>
+        {pop === 'emoji' && <EmojiPopup onPick={insertAtCaret} />}
+        {menuOpen && <ListPopup label={menu.label} items={menu.items} active={active} onPick={pickItem} empty={menu.empty} />}
+        <div className={cx('ez-composer', mode === 'note' && 'ez-composer--note', dragging && 'inbox-dropping')}
+          onDragOver={(e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); setDragging(true) } }}
+          onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) }}
+          onDrop={(e) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files) }}>
           {t.draft && mode === 'reply' && !backlogItem && (
             <div className="ez-ai-suggestion">
               <Sparkles size={16} strokeWidth={1.8} className="inbox-acc" aria-hidden="true" />
@@ -370,10 +674,34 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
             {mode === 'reply' && !['chat', 'email', 'whatsapp'].includes(t.channel) && <span className="ez-meta inbox-hint inbox-hide-sm"><ChannelIcon id={t.channel} boxed={false} size={14} />Replies go to {ch.label}{address ? ` · ${address}` : ''}</span>}
           </div>
           {mode === 'reply' && isEmail && (
-            <div className="inbox-mail-fields">
-              <span><span className="muted">From</span> {MAILBOX[t.product]}</span>
-              <span className="truncate"><span className="muted">To</span> {t.contact.email}</span>
-              <span className="truncate inbox-hide-sm"><span className="muted">Subject</span> Re: {t.subject}</span>
+            <div className="inbox-mailf">
+              <div className="inbox-mailf-row">
+                <label className="muted" htmlFor="mail-from">From</label>
+                {boxes.length > 1
+                  ? <select id="mail-from" className="inbox-mailf-input inbox-mailf-select" value={mail.from} onChange={(e) => setMail({ ...mail, from: e.target.value })}>{boxes.map((b) => <option key={b}>{b}</option>)}</select>
+                  : <span id="mail-from">{boxes[0]}</span>}
+                <span className="muted">To</span><span className="truncate">{t.contact.email}</span>
+                {!mail.more && <button type="button" className="inbox-link" onClick={() => setMail({ ...mail, more: true })}>Cc Bcc</button>}
+              </div>
+              {mail.more && (
+                <div className="inbox-mailf-row">
+                  <label className="muted" htmlFor="mail-cc">Cc</label>
+                  <input id="mail-cc" className="inbox-mailf-input grow" value={mail.cc} onChange={(e) => setMail({ ...mail, cc: e.target.value })} placeholder="name@company.com" />
+                  <label className="muted" htmlFor="mail-bcc">Bcc</label>
+                  <input id="mail-bcc" className="inbox-mailf-input grow" value={mail.bcc} onChange={(e) => setMail({ ...mail, bcc: e.target.value })} placeholder="name@company.com" />
+                </div>
+              )}
+              <div className="inbox-mailf-row">
+                <label className="muted" htmlFor="mail-subject">Subject</label>
+                <input id="mail-subject" className="inbox-mailf-input grow" value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} />
+              </div>
+            </div>
+          )}
+          {quote && (
+            <div className="inbox-quote-chip">
+              <Reply size={14} strokeWidth={1.8} aria-hidden="true" />
+              <span className="truncate grow"><b>{quote.who}:</b> {quote.text}</span>
+              <button type="button" className="vela-tag__close" aria-label="Remove quote" onClick={() => setQuote(null)}><X strokeWidth={1.8} aria-hidden="true" /></button>
             </div>
           )}
           {mode === 'reply' && waClosed ? (
@@ -381,24 +709,34 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
               <p>The 24-hour window closed at <span className="ez-mono">{t.wa.closedAt}</span>. WhatsApp only allows approved templates until {firstName(t.name)} replies.</p>
               <Button size="sm" variant="primary" icon={FileText} onClick={() => setTplOpen(true)}>Choose template</Button>
             </div>
-          ) : (
-            <textarea ref={taRef} className="ez-composer__input" rows={3} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey}
-              aria-label={mode === 'note' ? 'Internal note' : 'Reply'}
-              placeholder={mode === 'note' ? 'Note for the team. Use @ to mention someone.' : isEmail ? `Reply to ${firstName(t.name)} by email. Type / for snippets` : 'Reply. Type / for commands and snippets'} />
+          ) : rec ? <VoiceRecorder onSend={sendVoice} onClose={() => setRec(false)} /> : (
+            <>
+              {rich && <FormatBar onFormat={format} hint={mode === 'note' ? null : formatting === 'convert' ? `Converted to ${ch.label} formatting when sent` : formatting === 'strip' ? `${ch.label} shows plain text. Formatting is removed when sent.` : null} />}
+              <textarea ref={taRef} className="ez-composer__input inbox-ta" rows={2} value={text} onKeyDown={onKey}
+                onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(null) }}
+                onSelect={(e) => setCaret(e.target.selectionStart)}
+                onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files) } }}
+                aria-label={mode === 'note' ? 'Internal note' : 'Reply'}
+                placeholder={mode === 'note' ? 'Note for the team. Use @ to mention someone.' : isEmail ? `Reply to ${firstName(t.name)} by email. ! for saved replies` : 'Reply. Type / for commands, ! for saved replies, @ for a note'} />
+            </>
           )}
-          {files.length > 0 && (
-            <div className="row wrap" style={{ padding: '0 16px 6px', gap: 6 }}>
-              {files.map((f) => <Tag key={f} onRemove={() => setFiles((fs) => fs.filter((x) => x !== f))}><Paperclip size={14} strokeWidth={1.8} aria-hidden="true" />{f}</Tag>)}
-            </div>
+          {mode === 'reply' && t.lang && trReply && text.trim() && !rec && !waClosed && (
+            <div className="inbox-tr-preview"><Languages size={14} strokeWidth={1.8} aria-hidden="true" /><span className="truncate"><span className="muted">Sends in {t.lang}:</span> {fakeTranslate(text.trim(), t.lang).replace(/\s+/g, ' ')}</span></div>
           )}
-          {!(mode === 'reply' && waClosed) && <div className="ez-composer__tools">
-            <Button size="sm" variant="ghost" iconOnly icon={Paperclip} aria-label="Attach file" onClick={() => setFiles((f) => [...f, `screenshot-${f.length + 1}.png`])} />
-            <Button size="sm" variant="ghost" iconOnly icon={Slash} aria-label="Snippets and commands" onClick={() => { setText('/'); taRef.current?.focus() }} />
-            <Button size="sm" variant="ghost" iconOnly icon={BookOpen} aria-label="Share help article" onClick={() => runSlash('/kb')} />
-            <Button size="sm" variant="ghost" iconOnly icon={CalendarPlus} aria-label="Send booking link" onClick={() => runSlash('/book-call')} />
+          {files.length > 0 && <div className="inbox-composer-files"><Attachments files={files} onRemove={(i) => setFiles((fs) => fs.filter((_, j) => j !== i))} /></div>}
+          <input ref={fileRef} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
+          {!(mode === 'reply' && waClosed) && !rec && <div className="ez-composer__tools">
+            <Button size="sm" variant="ghost" iconOnly icon={Paperclip} aria-label="Attach file" title="Attach file. You can also drop or paste files" onClick={() => fileRef.current?.click()} />
+            <Button size="sm" variant="ghost" iconOnly icon={Smile} aria-label="Emoji" aria-pressed={pop === 'emoji'} onMouseDown={(e) => e.preventDefault()} onClick={() => setPop(pop === 'emoji' ? null : 'emoji')} />
+            <Button size="sm" variant="ghost" iconOnly icon={Type} aria-label={rich ? 'Hide formatting' : 'Show formatting'} aria-pressed={rich} className={rich ? 'inbox-on' : ''} onClick={() => setRich((r) => !r)} />
+            <Button size="sm" variant="ghost" iconOnly icon={MessageSquareQuote} aria-label="Saved replies" aria-pressed={pop === 'replies'} onMouseDown={(e) => e.preventDefault()} onClick={() => setPop(pop === 'replies' ? null : 'replies')} />
+            {mode === 'reply' && <Button size="sm" variant="ghost" iconOnly icon={BookOpen} aria-label="Share help article" onClick={() => setDialog('kb')} />}
+            {mode === 'reply' && <Button size="sm" variant="ghost" iconOnly icon={CalendarPlus} aria-label="Send booking link" onClick={() => setDialog('booking')} />}
             {mode === 'reply' && <Button size="sm" variant="ghost" iconOnly icon={CreditCard} aria-label="Send payment link" onClick={() => setPayOpen(true)} />}
             {canShop && mode === 'reply' && <Button size="sm" variant="ghost" iconOnly icon={Package} aria-label="Send product card" onClick={() => setProductOpen(true)} />}
             {t.channel === 'whatsapp' && mode === 'reply' && <Button size="sm" variant="ghost" iconOnly icon={FileText} aria-label="WhatsApp templates" onClick={() => setTplOpen(true)} />}
+            {mode === 'reply' && t.lang && <Button size="sm" variant="ghost" iconOnly icon={Languages} aria-label={trReply ? `Translating replies to ${t.lang}. Turn off` : `Translate replies to ${t.lang}`} aria-pressed={trReply} className={trReply ? 'inbox-on' : ''} onClick={() => setTrReply((v) => !v)} />}
+            {mode === 'reply' && canVoice && <Button size="sm" variant="ghost" iconOnly icon={MicIcon} aria-label="Record voice message" onClick={() => { setPop(null); setRec(true) }} />}
             <Menu width={200} trigger={<Button size="sm" variant="ghost" iconOnly icon={Sparkles} aria-label="AI writing tools" />}>
               <MenuLabel>AI</MenuLabel>
               <MenuItem onClick={() => setText((s) => (s ? s.replace(/^./, (c) => c.toUpperCase()).replace(/\s+/g, ' ').trim() : s))}>Fix grammar</MenuItem>
@@ -411,15 +749,15 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
             <span className="ez-meta inbox-hide-sm inbox-enter"><kbd>Enter</kbd> to send</span>
             {mode === 'reply' ? (
               <span className="inbox-split">
-                <Button size="sm" variant="primary" icon={Send} onClick={send} disabled={!text.trim()}>Send</Button>
-                <Menu align="right" width={240} trigger={<Button size="sm" variant="primary" iconOnly icon={ChevronDown} aria-label="Send later" disabled={!text.trim()} />}>
+                <Button size="sm" variant="primary" icon={Send} onClick={trySend} disabled={!canSend}>Send</Button>
+                <Menu align="right" width={240} trigger={<Button size="sm" variant="primary" iconOnly icon={ChevronDown} aria-label="Send later" disabled={!canSend} />}>
                   <MenuLabel>Send later · their time <span className="ez-mono">{t.contact.localTime}</span></MenuLabel>
                   {LATER.map((w) => <MenuItem key={w} icon={Clock} onClick={() => sendLater(w)}>{w}</MenuItem>)}
                   <MenuSep />
                   <MenuItem icon={CalendarDays} onClick={() => setSchedOpen(true)}>Pick date and time</MenuItem>
                 </Menu>
               </span>
-            ) : <Button size="sm" variant="primary" icon={Lock} onClick={send} disabled={!text.trim()}>Add note</Button>}
+            ) : <Button size="sm" variant="primary" icon={Lock} onClick={send} disabled={!canSend}>Add note</Button>}
           </div>}
         </div>
       </div>
@@ -429,6 +767,28 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
       <ProductPickerModal open={productOpen} onClose={() => setProductOpen(false)} onPick={sendProduct} />
       {payOpen && <PaymentModal open onClose={() => setPayOpen(false)} t={t} onSend={sendPayment} />}
       {schedOpen && <ScheduleModal open onClose={() => setSchedOpen(false)} t={t} onPick={sendLater} />}
+      {schedIdx != null && <ScheduleModal open onClose={() => setSchedIdx(null)} t={t} editing={t.messages[schedIdx]} onPick={editScheduled} />}
+      {dialog === 'meeting' && <DateTimeModal open onClose={() => setDialog(null)} title="Schedule meeting" action="Send invite" onPick={scheduleMeeting} />}
+      <MagicBrowse open={dialog === 'browse'} onClose={() => setDialog(null)} name={t.name} site={product.name.toLowerCase().replace(/\s+/g, '') + '.com'} page={t.contact.visitor.pages[0] ?? '/'}
+        onStart={() => addEvent(t.id, sys('browse', `Magic browse started by ${ME} · ${firstName(t.name)} accepted`, 'customer'))}
+        onEnd={(d) => addEvent(t.id, sys('browse', `Magic browse ended by ${ME} · ${d}`, 'customer'))} />
+      {dialog === 'kb' && <KbPickerModal open onClose={() => setDialog(null)} t={t} onSend={sendArticle} />}
+      {dialog === 'booking' && <BookingModal open onClose={() => setDialog(null)} t={t} onSend={sendBooking} />}
+      <EmailConfirmModal open={dialog === 'email'} onClose={() => setDialog(null)} to={t.contact.email} cc={isEmail ? mail.cc.trim() : ''} from={isEmail ? mail.from : MAILBOX[t.product]}
+        subject={isEmail ? mail.subject : `New message from ${product.name} support`} onSend={send} />
+      {editIdx != null && <EditMessageModal open onClose={() => setEditIdx(null)} m={t.messages[editIdx]} onSave={saveEdit} />}
+      <ConfirmModal open={delIdx != null} onClose={() => setDelIdx(null)} title="Delete this message?" action="Delete" danger onConfirm={deleteMsg}>
+        It is removed from the conversation for everyone. This cannot be undone.
+      </ConfirmModal>
+      {taskTitle != null && <TaskModal open onClose={() => setTaskTitle(null)} t={t} title={taskTitle} onSaved={taskSaved} />}
+      {dialog === 'card' && <CardModal open onClose={() => setDialog(null)} t={t} onCreate={createCard} />}
+      {dialog === 'bug' && <BugModal open onClose={() => setDialog(null)} t={t} onCreate={reportBug} />}
+      {dialog === 'transcript' && <TranscriptModal open onClose={() => setDialog(null)} t={t} onSend={sendTranscript} />}
+      {dialog === 'snooze' && <DateTimeModal open onClose={() => setDialog(null)} title="Snooze until" action="Snooze" onPick={(v) => { snooze(whenLabel(v)); setDialog(null) }} />}
+      {dialog === 'remind' && <DateTimeModal open onClose={() => setDialog(null)} title="Remind me" action="Set reminder" onPick={(v) => remind(whenLabel(v), bucketOf(v))} />}
+      <ConfirmModal open={dialog === 'block'} onClose={() => setDialog(null)} title={`Block ${firstName(t.name)}?`} action="Block" danger onConfirm={() => setBlocked(true)}>
+        They will not be able to send new messages. You can unblock them at any time.
+      </ConfirmModal>
       <MergeModal open={mergeOpen} onClose={() => setMergeOpen(false)} t={t} threads={allThreads} onMerge={(ids) => { merge(t.id, ids); setMergeOpen(false) }} />
     </div>
   )
@@ -439,32 +799,42 @@ function groupNotes(messages) {
   const out = []
   messages.forEach((m, i) => {
     const prev = out[out.length - 1]
-    if (m.k === 'note' && prev?.notes) prev.notes.push(m)
-    else if (m.k === 'note') out.push({ i, notes: [m] })
+    if (m.k === 'note' && prev?.notes) prev.notes.push({ m, i })
+    else if (m.k === 'note') out.push({ i, notes: [{ m, i }] })
     else out.push({ i, m })
   })
   return out
 }
 
-function NoteGroup({ notes }) {
+function NoteGroup({ notes, actionsFor }) {
   return (
     <div className="ez-note">
       <div className="ez-note__label"><Lock strokeWidth={1.8} aria-hidden="true" />Internal note{notes.length > 1 ? 's' : ''}</div>
-      {notes.map((n, j) => (
-        <div key={j} className={cx('inbox-note-item', j > 0 && 'inbox-note-reply')}>
-          <div className="inbox-text">{withMentions(n.text)}</div>
-          <div className="ez-bubble__meta">{n.by} · <span className="ez-mono">{n.at}</span></div>
+      {notes.map(({ m: n, i }, j) => (
+        <div key={i} className={cx('inbox-note-item', j > 0 && 'inbox-note-reply')}>
+          <div className="inbox-note-row">
+            <div className="grow" style={{ minWidth: 0 }}>
+              {n.quote && <blockquote className="inbox-quoted"><b>{n.quote.who}</b>{n.quote.text}</blockquote>}
+              <RichText text={n.text} mention={(part, key) => <Fragment key={key}>{withMentions(part)}</Fragment>} />
+              <Attachments files={n.files} />
+            </div>
+            <MsgMenu actions={actionsFor(n, i)} align="right" />
+          </div>
+          <div className="ez-bubble__meta">{n.by} · <span className="ez-mono">{n.at}</span>{n.edited && ' · Edited'}</div>
         </div>
       ))}
     </div>
   )
 }
 
-function Message({ m, t, showOriginal, onSplit, onCancel, onSendNow, onPay }) {
-  if (m.k === 'scheduled') return <ScheduledBubble m={m} onCancel={onCancel} onSendNow={onSendNow} />
+function Message({ m, t, i, showOriginal, onToggleOrig, translating, onTranslate, readLang, status, actions, onCancel, onSendNow, onEdit, onPay, onCancelBooking, onEndMeeting }) {
+  if (m.k === 'scheduled') return <ScheduledBubble m={m} onCancel={onCancel} onSendNow={onSendNow} onEdit={onEdit} />
   if (m.k === 'product') return <ProductCardBubble m={m} />
+  if (m.k === 'article') return <ArticleCard m={m} />
+  if (m.k === 'meeting') return <MeetingCard m={m} t={t} onEnd={() => onEndMeeting(m.meeting)} />
+  if (m.k === 'rating') return <RatingCard m={m} t={t} />
   if (m.k === 'payment') return <PaymentCard m={m} onAction={onPay} />
-  if ((m.k === 'in' || m.k === 'out') && t.channel === 'email' && !m.ch) return <EmailMessage m={m} t={t} onSplit={onSplit} />
+  if ((m.k === 'in' || m.k === 'out') && t.channel === 'email' && !m.ch) return <EmailMessage m={m} t={t} actions={actions} status={status} />
   if (m.k === 'session') return <div className="ez-event inbox-session"><Merge strokeWidth={1.8} aria-hidden="true" /><span>{m.text}</span></div>
   if (m.k === 'sys') {
     const I = ICONS[m.icon] ?? CircleCheck
@@ -483,38 +853,43 @@ function Message({ m, t, showOriginal, onSplit, onCancel, onSendNow, onPay }) {
       </div>
     )
   }
-  if (m.k === 'slots') {
-    return (
-      <div className="ez-thread-card inbox-card">
-        <div className="inbox-card-body">
-          <div className="ez-row-title">Book a support call</div>
-          <div className="ez-meta">30 min · native meeting</div>
-          <div className="row wrap" style={{ gap: 6, marginTop: 10 }}>
-            {['Thu 19 Nov · 11:00', 'Thu 19 Nov · 14:30', 'Fri 20 Nov · 10:00'].map((s) => <span key={s} className="vela-tag ez-mono">{s}</span>)}
-          </div>
-        </div>
-        <div className="inbox-card-foot">Sent by {ME} · <span className="ez-mono">{m.at}</span> · waiting for {firstName(t.name)} to pick</div>
-      </div>
-    )
-  }
+  if (m.k === 'slots') return <SlotsCard m={m} t={t} onCancel={m.booking?.id ? () => onCancelBooking(m.booking.id) : undefined} />
   const inbound = m.k === 'in'
+  const menu = <MsgMenu actions={actions} align={inbound ? undefined : 'right'} />
+  // A customer message in another language shows as written until it is translated (on screen, or on request).
+  const untranslated = inbound && m.orig && !m.tr
+  const body = untranslated ? m.orig : m.text
   return (
     <div className={cx('inbox-line', inbound ? 'in' : 'out')}>
       {inbound && <Avatar name={t.contact.avatarName} size={24} />}
-      <div className={cx('ez-bubble', inbound ? 'ez-bubble--customer' : 'ez-bubble--agent')}>
+      {!inbound && menu}
+      <div className={cx('ez-bubble', inbound ? 'ez-bubble--customer' : 'ez-bubble--agent')} data-tr={untranslated ? i : undefined}>
         {m.k === 'bot' && <div className="inbox-bubble-label"><Bot strokeWidth={1.8} aria-hidden="true" />AI agent</div>}
         {m.template && <div className="inbox-bubble-label"><FileText strokeWidth={1.8} aria-hidden="true" />WhatsApp template · <span className="ez-mono">{m.template}</span></div>}
         {m.story && <StoryBlock story={m.story} name={t.name} />}
-        {m.text && <div className="inbox-text">{m.text}</div>}
+        {m.quote && <blockquote className="inbox-quoted"><b>{m.quote.who}</b>{m.quote.text}</blockquote>}
+        {m.voice && <VoicePlayer secs={m.voice.secs} />}
+        {body && (inbound ? <div className="inbox-text">{body}</div> : <RichText text={body} />)}
+        <Attachments files={m.files} />
         {showOriginal && m.orig && <div className="inbox-orig">{m.orig}</div>}
         <div className="ez-bubble__meta">
           {!inbound && <>{m.k === 'bot' ? 'Answered from help center' : m.by}{m.ai ? ' · AI draft, reviewed' : ''} · </>}
           <span className="ez-mono">{m.at}</span>
-          {m.lowConf && <span className="inbox-lowconf"> · Low translation confidence</span>}
+          {m.edited && ' · Edited'}
+          {m.orig && (
+            <span className="inbox-tr">
+              {' · '}
+              {translating ? 'Translating…'
+                : untranslated ? <>{t.lang} · <button type="button" className="inbox-link" onClick={onTranslate}>Translate</button></>
+                  : <>{inbound ? `Translated from ${t.lang ?? 'another language'} to ${readLang}` : `Sent in ${m.sentLang ?? t.lang}`} · <button type="button" className="inbox-link" onClick={onToggleOrig}>{showOriginal ? 'Hide original' : 'Show original'}</button></>}
+            </span>
+          )}
+          {m.lowConf && m.tr && <span className="inbox-lowconf"> · Low translation confidence</span>}
           {m.ch && m.ch !== t.channel && <ViaChannel ch={m.ch} />}
+          {status && <Ticks status={status} />}
         </div>
       </div>
-      {inbound && onSplit && <MsgMenu onSplit={onSplit} />}
+      {inbound && menu}
     </div>
   )
 }

@@ -16,7 +16,7 @@ export const TYPE_ICON = { card: SquareKanban, request: Ticket, crm: Contact, me
 const BUCKET_OF = { Today: 'today', Tomorrow: 'upcoming', 'This week': 'upcoming', Later: 'later' }
 const FLAG = { Urgent: 'bad', High: 'warn' }
 
-export const emptyTask = (title = '') => ({ title, when: 'Today', date: '2026-11-19', time: '', priority: 'Normal', assignee: ME.name, mode: 'rr', link: null, q: '', notes: '',
+export const emptyTask = (title = '') => ({ title, when: 'Today', date: '2026-11-19', time: '', priority: 'Normal', assignee: ME.name, mode: 'rr', link: null, q: '', notes: '', remind: 'No reminder',
   cal: false, calDate: '', calStart: '', calLen: 30 })
 
 // "Add to my calendar": the date comes from When; "This week" and "Later" ask for one.
@@ -62,6 +62,7 @@ export function saveTask(form) {
   const task = addTask({
     bucket, due, title: form.title.trim(), type: l ? l.type : 'task',
     source: l ? l.source : ['Manual task', rrNote].filter(Boolean).join(' · '),
+    remind: form.remind && form.remind !== 'No reminder' ? form.remind : null,
     note: notes, href: l?.href, linkLabel: l?.label, assignee, mode, priority: form.priority, flag: FLAG[form.priority],
     ...(withCal && { est: slot.len }),
   })
@@ -115,6 +116,9 @@ export function TaskFields({ form, setForm, autoFocus = true }) {
           </select>
         </Field>
       </div>
+      <Field label="Reminder" hint={forMe ? 'You get a notification at this time.' : 'The assignee gets a notification at this time.'}>
+        <Select value={form.remind ?? 'No reminder'} aria-label="Reminder" options={['No reminder', 'At the due time', '15 minutes before', '1 hour before', '1 day before']} onChange={set('remind')} />
+      </Field>
       {team && (
         <fieldset className="home-assign-mode">
           <legend className="vela-field__label">Who in the {team} team</legend>

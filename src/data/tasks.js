@@ -3,6 +3,7 @@
 //         createdAt, createdBy, linkLabel }
 //   source: the meta line (where it came from). note: free text, shown in the task panel (rows show a note icon).
 //   assignee: a person's name, or `team:<Team>` for a whole-team task (first to claim gets it).
+//   remind: when to remind the assignee ('Today 15:00', '15 minutes before'…). A reminder is a task with this set.
 //   mode: 'claim' (whole team) | 'rr' (round robin, already given to one person) | undefined.
 //   doneAt: 'YYYY-MM-DDTHH:MM' (demo clock: today is Tue 17 Nov 2026, now 10:40).
 import { useSyncExternalStore } from 'react'
@@ -46,6 +47,9 @@ const seed = [
     ...w, assignee: ME.name, assignedBy: w.type === 'task' ? ME.name : null, priority: PRIORITY[w.id] ?? 'Normal',
     done: !!DONE_TODAY[w.id], doneAt: DONE_TODAY[w.id] ? `${TODAY_KEY}T${DONE_TODAY[w.id]}` : null,
   })),
+  // Reminders: tasks with a reminder time (the old Reminders page).
+  { id: 'rm1', bucket: 'today', type: 'comment', title: 'Check if Priya sent her IdP metadata', source: 'Conversation · Priya Mehta · Acme CRM', due: '15:00', remind: 'Today 15:00', est: 10, href: '/inbox/mine?thread=t1', assignee: ME.name, assignedBy: ME.name, priority: 'Normal' },
+  { id: 'rm2', bucket: 'upcoming', type: 'request', title: 'Confirm the refund landed for John Carter', source: 'Request #1042 · Acme Pay', due: 'Tomorrow 09:00', remind: 'Tomorrow 09:00', est: 10, href: '/tickets/all-open?id=1042', assignee: ME.name, assignedBy: ME.name, priority: 'Normal' },
   // Team tasks: anyone in the team can claim them.
   { id: 'tm1', bucket: 'today', type: 'request', title: 'Call Yuki Tanaka about the EUR payout delay', source: 'Request #1036 · Acme Pay', due: '15:00', est: 15, href: '/tickets/all-open?id=1036', assignee: 'team:Support', mode: 'claim', assignedBy: 'Arif Sarkar', priority: 'High' },
   { id: 'tm2', bucket: 'upcoming', type: 'task', title: 'Update the "Payout ETA" macro once the bank confirms', source: 'Manual task', due: 'Thu 19 Nov', est: 15, assignee: 'team:Support', mode: 'claim', assignedBy: ME.name, priority: 'Normal' },

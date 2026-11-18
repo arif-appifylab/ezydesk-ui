@@ -1,12 +1,8 @@
 import MyWork from './MyWork'
 import Calendar from './Calendar'
-import Reminders from './Reminders'
 import './home.css'
 
+// Reminders are tasks with a reminder time now; the old /home/reminders route opens My work.
 export default function Page({ page }) {
-  switch (page) {
-    case 'calendar': return <Calendar />
-    case 'reminders': return <Reminders />
-    default: return <MyWork />
-  }
+  return page === 'calendar' ? <Calendar /> : <MyWork />
 }

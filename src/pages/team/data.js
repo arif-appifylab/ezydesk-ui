@@ -95,3 +95,23 @@ export function scheduleNow() {
 }
 export const CELL_FLAGS = cellFlags()
 export const COVERAGE_MIN = { M: [3, 3, 3, 3, 3, 0, 0], E: [2, 2, 2, 2, 2, 1, 1], N: [1, 1, 1, 1, 1, 1, 1] }
+
+// Today's shifts and who has clocked in. Used by Team › On now and by the inbox's available operators popup.
+export const SHIFTS_TODAY = [
+  {
+    id: 'M', lead: 'Rafi Hasan', min: 3, state: 'active', products: ['Acme CRM', 'Acme Pay'], backlog: '09:00 · 14:00',
+    members: [
+      { name: 'Rafi Hasan', clock: '08:56' }, { name: 'Arif Sarkar', clock: '08:50' }, { name: 'Lena Kraus', clock: '09:02' },
+      { name: 'Kai Chen', clock: '09:14', late: 14 }, { name: 'Sara Ali', clock: null },
+    ],
+  },
+  {
+    id: 'E', lead: 'Tanvir Ahmed', min: 2, state: 'next', starts: 'Starts in 2h 20m', products: ['Acme CRM', 'Acme Pay'], backlog: '18:30',
+    members: [{ name: 'Tanvir Ahmed' }, { name: 'Jay Das' }],
+  },
+  {
+    id: 'N', lead: 'Mina Roy', min: 1, state: 'later', starts: 'Starts in 10h 20m', products: ['Acme CRM'], backlog: '02:00',
+    members: [{ name: 'Mina Roy' }, { name: 'Nadia Islam' }], note: 'Acme Pay has no night cover. The widget shows the off-hours message.',
+  },
+]
+

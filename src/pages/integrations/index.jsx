@@ -3,12 +3,11 @@ import { useNavigate } from 'react-router-dom'
 import { Search, Check, Plus, Settings2, ArrowRight } from 'lucide-react'
 import { PageHeader, Button, Chip, Panel, Input, Select, Field, Switch, Segmented, Drawer, Empty, Modal, Alert } from '../../components/ui'
 import { PRODUCTS } from '../../data/mock'
-import { APPS, CATEGORIES, SETTINGS } from './data'
-import { createStore, useStore, toast } from '../settings/toast'
+import { CATEGORIES, SETTINGS } from './data'
+import { useStore, toast } from '../settings/toast'
+import { appsStore } from './store'
 import './integrations.css'
 
-// Shared by Connected and All apps, so connecting on one page shows on the other.
-const appsStore = createStore(APPS)
 
 /** Where each app is set up or used inside EzyDesk. */
 const SETUP_LINK = {

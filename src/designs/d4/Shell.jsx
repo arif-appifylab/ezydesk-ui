@@ -14,6 +14,7 @@ import {
   Popover, MenuItem, MenuSep, Av, cx, SHIFT, ORG, ME, MOD,
 } from '../../layout/parts'
 import { TEAM } from '../../data/mock'
+import { useConvUnread } from '../../pages/inbox/unread'
 import './shell.css'
 
 const SW = 1.8
@@ -150,6 +151,8 @@ function UserMenu({ chrome, presence, setPresence, theme, onToggleTheme, compact
 
 /* ---------- sidebar (open) ---------- */
 function Sidebar({ active, openMods, toggleMod, onNavigate, headAction, user, chrome }) {
+  const live = useConvUnread()
+  const cnt = (it) => (it.live ? live ?? it.count : it.count)
   return (
     <aside className="ez-sidebar sh-sidebar">
       <div className="ez-sidebar__head">
@@ -171,13 +174,14 @@ function Sidebar({ active, openMods, toggleMod, onNavigate, headAction, user, ch
             <div key={m.id}>
               <button type="button" className={cx('ez-nav-item', here && 'sh-has-current')} aria-expanded={open} aria-controls={`subnav-${m.id}`} onClick={() => toggleMod(m.id)}>
                 <Icon strokeWidth={SW} aria-hidden="true" /><span className="sh-grow">{m.label}</span>
+                {!open && m.items.some((it) => it.live && cnt(it) > 0) && <span className="ez-nav-item__count" aria-label={`${cnt(m.items.find((it) => it.live))} unread`}>{cnt(m.items.find((it) => it.live))}</span>}
                 <ChevronRight className="ez-nav-item__chev" strokeWidth={SW} aria-hidden="true" />
               </button>
               <div className="ez-subnav" id={`subnav-${m.id}`} hidden={!open}>
                 {m.items.map((it) => (
                   <Link key={it.id} className="ez-subnav__item" to={it.to} onClick={onNavigate} aria-current={active.item.id === it.id ? 'page' : undefined}>
                     <span className="sh-grow">{it.label}</span>
-                    {it.count > 0 && <span className="ez-nav-item__count" aria-label={`${it.count} unread`}>{it.count}</span>}
+                    {cnt(it) > 0 && <span className="ez-nav-item__count" aria-label={`${cnt(it)} unread`}>{cnt(it)}</span>}
                   </Link>
                 ))}
               </div>
@@ -198,6 +202,8 @@ function Sidebar({ active, openMods, toggleMod, onNavigate, headAction, user, ch
 /* ---------- sidebar (collapsed rail) ---------- */
 function Rail({ active, onExpand, user, chrome }) {
   const [fly, setFly] = useState(null) // { id, sticky }
+  const live = useConvUnread()
+  const cnt = (it) => (it.live ? live ?? it.count : it.count)
   const timer = useRef(0)
   const ref = useRef(null)
   const focusFirst = useRef(false)
@@ -246,6 +252,7 @@ function Rail({ active, onExpand, user, chrome }) {
                   setFly({ id: m.id, sticky: true })
                 }}>
                 <Icon strokeWidth={SW} aria-hidden="true" />
+                {m.items.some((it) => it.live && cnt(it) > 0) && <span className="ez-rail__count" aria-hidden="true">{cnt(m.items.find((it) => it.live))}</span>}
               </button>
               {open && (
                 <div className="ez-flyout" id={`flyout-${m.id}`} role="group" aria-label={m.label}>
@@ -253,7 +260,7 @@ function Rail({ active, onExpand, user, chrome }) {
                   {m.items.map((it) => (
                     <Link key={it.id} className="ez-menu__item" to={it.to} aria-current={active.item.id === it.id ? 'page' : undefined} onClick={close}>
                       <span className="sh-grow">{it.label}</span>
-                      {it.count > 0 && <span className="ez-nav-item__count" aria-label={`${it.count} unread`}>{it.count}</span>}
+                      {cnt(it) > 0 && <span className="ez-nav-item__count" aria-label={`${cnt(it)} unread`}>{cnt(it)}</span>}
                     </Link>
                   ))}
                 </div>

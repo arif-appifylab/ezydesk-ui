@@ -1,6 +1,6 @@
 // Integrations directory. Only apps named in the feature list.
 
-export const CATEGORIES = ['Ecommerce', 'Payments', 'Channels & social', 'Communication', 'Developer', 'Calendar & email', 'Monitoring', 'Automation', 'Team', 'Files', 'Build your own']
+export const CATEGORIES = ['Ecommerce', 'Payments', 'CRM', 'Channels & social', 'Communication', 'Developer', 'Calendar & email', 'Monitoring', 'Automation', 'Team', 'Files', 'Build your own']
 
 export const APPS = [
   { id: 'shopify', name: 'Shopify', cat: 'Ecommerce', by: 'Shopify', short: 'Orders in the contact panel, order actions from the inbox, cart data for triggers.',
@@ -28,6 +28,10 @@ export const APPS = [
   { id: 'nagad', name: 'Nagad', cat: 'Payments', by: 'Nagad', short: 'BDT payment links paid from the customer’s Nagad wallet. In beta.',
     does: ['Send BDT payment links that open Nagad checkout', 'Post a note on the conversation when the customer pays'],
     perms: ['Create payments with your Nagad merchant ID and keys', 'Verify payment status'] },
+  { id: 'hubspot', name: 'HubSpot', cat: 'CRM', by: 'HubSpot', short: 'HubSpot contact, lifecycle stage and owner in the contact panel.',
+    does: ['Show the HubSpot contact, lifecycle stage and owner in the contact panel', 'Log conversations on the HubSpot timeline', 'Create HubSpot contacts from new chat leads'],
+    perms: ['Read and write contacts', 'Read deals and owners', 'Write timeline events'],
+    connected: { account: 'Acme Inc. · Hub 4471', by: 'Sara Ali', since: '4 Nov', last: '7 min ago', used: ['Inbox', 'CRM'], status: 'ok' } },
   { id: 'facebook', name: 'Facebook', cat: 'Channels & social', by: 'Meta', short: 'Messenger conversations and post and ad comments in the inbox.',
     does: ['Receive and reply to Messenger conversations', 'Bring comments on posts and ads in as their own items', 'Reply publicly or privately, like, hide or delete comments', 'Auto-hide spam and keyword comments', 'Send Messenger campaigns to opted-in contacts'],
     perms: ['Manage and reply to page messages', 'Read and moderate page comments', 'Read page posts and ads'],
@@ -63,6 +67,13 @@ export const APPS = [
     does: ['Link branches, commits and pull requests to cards', 'Move a card when its PR is merged', 'Show build status on cards', 'Available to agents as an outside MCP server'],
     perms: ['Read repositories you choose', 'Read pull requests and checks', 'Write commit statuses'],
     connected: { account: 'acme-inc (4 repos)', by: 'Lena Kraus', since: '2 Aug', last: '6 min ago', used: ['Projects', 'AI agents'], status: 'ok' } },
+  { id: 'trello', name: 'Trello', cat: 'Developer', by: 'Atlassian', short: 'Create Trello cards from conversations and see them in the contact panel.',
+    does: ['Create a Trello card from a conversation', 'Show the contact’s Trello cards and their lists in the contact panel', 'Post a note in the conversation when a card moves'],
+    perms: ['Read boards and lists', 'Create and update cards'],
+    connected: { account: 'Acme Support board', by: 'Rafi Hasan', since: '6 Nov', last: '15 min ago', used: ['Inbox'], status: 'ok' } },
+  { id: 'jira', name: 'Jira', cat: 'Developer', by: 'Atlassian', short: 'Create Jira issues from conversations and follow their status in the contact panel.',
+    does: ['Create a Jira issue from a conversation', 'Show linked issues and their status in the contact panel', 'Post a note in the conversation when an issue is resolved'],
+    perms: ['Read projects and issues', 'Create and update issues'] },
   { id: 'gitlab', name: 'GitLab', cat: 'Developer', by: 'GitLab', short: 'Merge requests, pipelines and commits on cards.',
     does: ['Link merge requests and commits to cards', 'Move a card when its MR is merged', 'Show pipeline status on cards'], perms: ['Read projects you choose', 'Read merge requests and pipelines'] },
   { id: 'google', name: 'Google Calendar & Meet', cat: 'Calendar & email', by: 'Google', short: 'Two-way calendar sync, Meet links for bookings, Gmail sending.',

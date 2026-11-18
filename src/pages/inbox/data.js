@@ -20,7 +20,7 @@ const BASE_THREADS = [
       confidence: { level: 'Verified', how: 'Logged in · identify call' },
       crm: { plan: 'Business (trial)', trialLeft: 3, owner: 'Sara Ali', deal: 'Demo booked · $4,800', score: 82 },
       visitor: { pages: ['/settings/security', '/pricing', '/docs/sso'], source: 'G2 · utm_campaign=crm-compare', ipCompany: 'Kite HQ (Bengaluru)' },
-      linked: { requests: [], cards: [], meetings: [{ title: 'Product demo', when: 'Thu 19 Nov · 11:00' }] },
+      linked: { requests: [], cards: [], meetings: [{ title: 'Product demo', when: 'Thu 19 Nov · 11:00', event: 'e12' }] },
       past: [
         { date: '12 Nov', product: 'acme-crm', text: 'Seat pricing for 20 users', status: 'Merged' },
         { date: '14 Nov', product: 'acme-crm', text: 'Import from HubSpot', status: 'Merged' },
@@ -105,6 +105,12 @@ const BASE_THREADS = [
     },
     messages: [
       { k: 'session', text: 'Session from 16 Nov · Firefox on Windows · app.acmecrm.com · logged in' },
+      { k: 'in', text: 'Good morning. Our finance team exports the deals every Friday.', orig: 'Buongiorno. Il nostro team finance esporta le trattative ogni venerdì.', at: '16 Nov, 14:40' },
+      { k: 'in', text: 'This week the file is missing three columns.', orig: 'Questa settimana nel file mancano tre colonne.', at: '16 Nov, 14:41' },
+      { k: 'out', by: 'Rafi Hasan', text: 'Good morning Marco. Which columns are missing?', orig: 'Buongiorno Marco. Quali colonne mancano?', at: '16 Nov, 14:44' },
+      { k: 'in', text: 'Region, Segment and Renewal date. All three are custom fields.', orig: 'Region, Segment e Renewal date. Sono tutti e tre campi personalizzati.', at: '16 Nov, 14:46' },
+      { k: 'out', by: 'Rafi Hasan', text: 'Thank you. I can walk you through the export on a short call if that helps.', orig: 'Grazie. Posso mostrarti l\'esportazione in una breve chiamata, se ti è utile.', at: '16 Nov, 14:49' },
+      { k: 'in', text: 'Yes, a call works. I am free at 15:00.', orig: 'Sì, una chiamata va bene. Sono libero alle 15:00.', at: '16 Nov, 14:52' },
       { k: 'sys', vis: 'customer', icon: 'video', text: 'Meeting completed: export walkthrough (24 min)', at: '16 Nov, 15:30' },
       { k: 'sys', vis: 'agent', icon: 'sparkles', text: 'Meeting summary: Marco needs custom fields in the deal export. Action item: share export docs.', at: '16 Nov, 15:32' },
       { k: 'session', text: 'Session from 17 Nov · Firefox on Windows · app.acmecrm.com · logged in (latest)' },
@@ -158,7 +164,7 @@ const BASE_THREADS = [
     id: 't7', name: 'Yuki Tanaka', product: 'acme-pay', tag: 'vip', status: 'pending',
     assignee: 'Rafi Hasan', shift: 'Morning', time: '25m', unread: false, sessions: 1,
     snippet: 'Webhook retries are failing since this morning.', flags: ['sla'], online: true, typing: null,
-    translate: 'Japanese', convTags: ['bug'], following: true,
+    translate: 'Japanese', convTags: ['bug'], following: true, replying: 'Lena Kraus',
     contact: {
       email: 'yuki@hoshi.jp', company: 'Hoshi', country: 'Japan', localTime: '19:40', avatarName: 'Yuki Tanaka',
       tags: { 'acme-pay': ['vip', 'client'] },
@@ -515,7 +521,7 @@ const BASE_THREADS = [
       tags: { 'acme-crm': ['trial'] }, confidence: { level: 'Verified', how: 'Email matches CRM contact' },
       crm: { plan: 'Business (trial)', trialLeft: 3, owner: 'Sara Ali', deal: 'Demo booked · $4,800', score: 48 },
       visitor: { pages: [], source: 'Email · reply to campaign "Trial ending: 3 tips"', ipCompany: 'Kite HQ' },
-      linked: { requests: [], cards: [], meetings: [{ title: 'Product demo', when: 'Thu 19 Nov · 11:00' }] }, past: [],
+      linked: { requests: [], cards: [], meetings: [{ title: 'Product demo', when: 'Thu 19 Nov · 11:00', event: 'e12' }] }, past: [],
     },
     messages: [
       { k: 'in', text: 'Hi,\n\nThanks for the tips, the import one helped. Could we get one more week on the trial? Priya is out until Monday and she makes the call.\n\nHana\nKite HQ', at: '09:38',
@@ -544,7 +550,37 @@ const BASE_THREADS = [
   },
 ]
 
-export const THREADS = BASE_THREADS.map((t) => ({ channel: 'chat', convTags: [], following: false, ...t }))
+// Extras for the list views: each conversation's own SLA time left, @mentions of the viewer in notes,
+// and scheduled messages waiting to send.
+const SLA_LEFT = { t7: '12m', t2: '26m', t25: '48m' }
+const EXTRA_MESSAGES = {
+  t5: [{ k: 'note', by: 'Tanvir Ahmed', text: '@Rafi Hasan can you confirm the second client account before I reply?', at: '08:12' }],
+  t15: [{ k: 'note', by: 'Tanvir Ahmed', text: '@Rafi Hasan the courier has not answered. Should we send a replacement?', at: '09:26' }],
+  t4: [{ k: 'scheduled', by: 'Rafi Hasan', text: 'Hi Marco, a quick update: custom fields in the deal export are still in testing. I will confirm the release date tomorrow.', when: 'Today 16:00', at: '09:45' }],
+  t19: [{ k: 'scheduled', by: 'Rafi Hasan', text: 'Hi Ivan, checking in. Are the live keys still working after the deploy?', when: 'Tomorrow 09:00', at: '09:52' }],
+}
+
+const LIVE_THREADS = BASE_THREADS.map((t) => ({
+  channel: 'chat', convTags: [], following: false, ...t,
+  // lang: the customer's language. translateOn: translate messages as they come on screen.
+  lang: t.translate ?? null, translateOn: !!t.translate,
+  slaLeft: SLA_LEFT[t.id],
+  flags: SLA_LEFT[t.id] && !t.flags.includes('sla') ? [...t.flags, 'sla'] : t.flags,
+  messages: [...t.messages, ...(EXTRA_MESSAGES[t.id] ?? [])],
+  // Past conversations that were resolved on their own open as real (resolved) conversations.
+  contact: { ...t.contact, past: t.contact.past.map((p, i) => (p.status === 'Resolved' ? { ...p, thread: `${t.id}-past${i}` } : p)) },
+}))
+const PAST_THREADS = LIVE_THREADS.flatMap((t) => t.contact.past.filter((p) => p.thread).map((p) => ({
+  ...t, id: p.thread, product: p.product, status: 'resolved', time: p.date, unread: false, sessions: 1, snippet: p.text, subject: undefined, channel: 'chat',
+  flags: [], slaLeft: undefined, draft: null, typing: null, viewing: null, replying: null, productSuggested: false, convTags: [], following: false, campaign: undefined, ad: undefined, translate: undefined, lang: null, translateOn: false,
+  messages: [
+    { k: 'in', text: `Hi, a question about this: ${p.text.toLowerCase()}.`, at: `${p.date}, 10:12` },
+    { k: 'out', by: t.assignee ?? 'Rafi Hasan', text: 'Thanks for reaching out. I have checked this and sent you the details. Anything else I can help with?', at: `${p.date}, 10:20` },
+    { k: 'in', text: 'That answers it, thank you.', at: `${p.date}, 10:31` },
+    { k: 'sys', vis: 'customer', icon: 'check', text: `Conversation resolved by ${t.assignee ?? 'Rafi Hasan'} · CSAT survey sent`, at: `${p.date}, 10:32` },
+  ],
+})))
+export const THREADS = [...LIVE_THREADS, ...PAST_THREADS]
 
 // Conversation tags (topic labels, separate from identity tags)
 export const CONV_TAGS = ['billing', 'refund', 'bug', 'feature-request', 'pricing', 'shipping', 'order-status', 'missing-item', 'api', 'onboarding']
@@ -612,6 +648,15 @@ export const KB_ARTICLES = [
   'Shipping times and costs',
   'Returns and exchanges',
 ]
+// Help center articles for the knowledge base picker (same titles as KB_ARTICLES).
+export const KB_LIBRARY = [
+  { id: 'kb1', product: 'acme-crm', title: 'Setting up SAML SSO', slug: 'sso', read: '4 min', body: 'SAML SSO is available on the Business plan, trials included. Open Settings, then Security, then Single sign-on, and upload your identity provider metadata. Test with one user before you enforce it for the workspace.' },
+  { id: 'kb2', product: 'acme-crm', title: 'Exporting deals and contacts', slug: 'export', read: '3 min', body: 'Open any list, choose Export and pick CSV or Excel. Exports include the columns shown in the current view. Large exports arrive by email when they are ready.' },
+  { id: 'kb3', product: 'acme-pay', title: 'Sending multi-currency payouts', slug: 'payouts', read: '5 min', body: 'Acme Pay sends payouts in 38 currencies. Add a payout account per currency, then choose the currency when you create the payout. FX fees are shown before you confirm.' },
+  { id: 'kb4', product: 'acme-pay', title: 'Webhook retries and logs', slug: 'webhooks', read: '4 min', body: 'Failed webhooks are retried for 72 hours with growing gaps. Open Developers, then Webhooks, then Logs to see each attempt, the response code and the payload.' },
+  { id: 'kb5', product: 'acme-store', title: 'Shipping times and costs', slug: 'shipping', read: '2 min', body: 'Standard shipping takes 3 to 5 business days and is free over $50. Express takes 1 to 2 business days. You get a tracking link by email when the order ships.' },
+  { id: 'kb6', product: 'acme-store', title: 'Returns and exchanges', slug: 'returns', read: '3 min', body: 'You can return unused items within 30 days. Start a return from your order page to get a prepaid label. Refunds go back to the original payment method.' },
+]
 // Suggested help articles per product (indexes into KB_ARTICLES) and the help center slug used by /kb
 export const KB_BY_PRODUCT = {
   'acme-crm': { items: [0, 1], slug: 'sso' },
@@ -620,17 +665,27 @@ export const KB_BY_PRODUCT = {
 }
 
 export const VIEW_TITLES = {
-  mine: 'Mine', unassigned: 'Unassigned', team: 'Team', 'my-shift': 'My shift',
+  all: 'All', mentions: 'Mentions', scheduled: 'Scheduled', mine: 'Mine', unassigned: 'Unassigned', team: 'Team', 'my-shift': 'My shift',
   following: 'Following', snoozed: 'Snoozed', backlog: 'Backlog', resolved: 'Resolved', 'acme-crm': 'Acme CRM', 'acme-pay': 'Acme Pay', 'acme-store': 'Acme Store',
 }
 
 const isActive = (t) => t.status === 'open' || t.status === 'pending'
 
+const ME = 'Rafi Hasan'
+export const mentionsMe = (t) => t.messages.some((m) => m.k === 'note' && m.by !== ME && m.text.includes(`@${ME}`))
+export const hasScheduled = (t) => t.messages.some((m) => m.k === 'scheduled')
+
+/** Where a conversation sits, for search results that span every view. */
+export const viewOf = (t) => (t.status === 'resolved' ? 'Resolved' : t.status === 'snoozed' ? 'Snoozed' : !t.assignee ? 'Unassigned' : t.assignee === ME ? 'Mine' : 'Team')
+
 export function threadsForView(view, threads) {
   switch (view) {
-    case 'mine': return threads.filter((t) => isActive(t) && t.assignee === 'Rafi Hasan')
+    case 'all': return threads.filter(isActive)
+    case 'mine': return threads.filter((t) => isActive(t) && t.assignee === ME)
     case 'unassigned': return threads.filter((t) => isActive(t) && !t.assignee)
-    case 'team': return threads.filter((t) => isActive(t) && t.assignee)
+    case 'team': return threads.filter((t) => isActive(t) && t.assignee && t.assignee !== ME)
+    case 'mentions': return threads.filter((t) => t.status !== 'resolved' && mentionsMe(t))
+    case 'scheduled': return threads.filter(hasScheduled)
     case 'my-shift': return threads.filter((t) => isActive(t) && t.shift === 'Morning')
     case 'following': return threads.filter((t) => t.following)
     case 'snoozed': return threads.filter((t) => t.status === 'snoozed')

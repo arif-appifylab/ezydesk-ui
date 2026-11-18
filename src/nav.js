@@ -12,10 +12,10 @@ const p = (slug, label, count) => ({ slug, label, count })
 export const SECTIONS = [
   // ---- Work
   { id: 'home', label: 'Home', icon: House, count: 8, pages: [
-    { group: 'Home', items: [p('my-work', 'My Work', 8), p('calendar', 'My calendar'), p('reminders', 'Reminders')] },
+    { group: 'Home', items: [p('my-work', 'My Work', 8), p('calendar', 'My calendar')] },
   ] },
-  { id: 'inbox', label: 'Acme Support', defaultLabel: 'Live chat', icon: MessageSquare, count: 8, flush: true, pages: [
-    { group: 'Views', items: [p('mine', 'Mine', 8), p('unassigned', 'Unassigned', 7), p('team', 'Team'), p('my-shift', 'My shift'), p('following', 'Following'), p('snoozed', 'Snoozed', 2), p('backlog', 'Backlog', 5), p('resolved', 'Resolved')] },
+  { id: 'inbox', label: 'Acme Support', defaultLabel: 'Live chat', icon: MessageSquare, count: 10, flush: true, pages: [
+    { group: 'Views', items: [p('all', 'All'), p('mine', 'Mine', 8), p('backlog', 'Backlog', 5), p('unassigned', 'Unassigned', 7), p('team', 'Team'), p('mentions', 'Mentions'), p('scheduled', 'Scheduled'), p('my-shift', 'My shift'), p('following', 'Following'), p('snoozed', 'Snoozed', 2), p('resolved', 'Resolved')] },
     { group: 'Live', items: [p('visitors', 'Live visitors', 23), p('comments', 'Social comments', 5)] },
     { group: 'Products', items: [p('acme-crm', 'Acme CRM', 7), p('acme-pay', 'Acme Pay', 5), p('acme-store', 'Acme Store', 6)] },
   ] },

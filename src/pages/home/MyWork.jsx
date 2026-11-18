@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Plus, Sparkles, Video, Megaphone, ListFilter, Check, ArrowUpRight, RefreshCw, CalendarClock, Send,
   SquareKanban, Ticket, Smile, Reply, Bug, CircleCheck, Handshake, PhoneCall, Trophy, TriangleAlert, UsersRound,
-  Hourglass, ClipboardList, ListChecks, StickyNote,
+  Hourglass, ClipboardList, ListChecks, StickyNote, AlarmClock,
 } from 'lucide-react'
 import TaskPanel, { openLabel } from './TaskPanel'
 import { PageHeader, Button, Chip, KpiRow, Panel, Tabs, Menu, MenuItem, MenuLabel, MenuSep, Avatar, AvatarStack, Empty, Modal, cx } from '../../components/ui'
@@ -231,6 +231,7 @@ export default function MyWork() {
                   <button type="button" className="ez-row-title home-title-link" aria-haspopup="dialog" onClick={() => setOpenId(i.id)}>{i.title}</button>
                   <div className="ez-meta truncate"><span className="sr-only">{TYPES[i.type].label} · </span>{who ? `${who} · ` : ''}{i.source}</div>
                 </div>
+                {i.remind && !i.done && <span className="home-note-ic" title={`Reminder: ${i.remind}`} role="img" aria-label={`Reminder: ${i.remind}`}><AlarmClock size={14} strokeWidth={SW} aria-hidden="true" /></span>}
                 {i.note && <span className="home-note-ic" title="Has notes" role="img" aria-label="Has notes"><StickyNote size={14} strokeWidth={SW} aria-hidden="true" /></span>}
                 <span className={cx('ez-row__time', bucket !== 'done' && late && 'ez-row__time--late', bucket !== 'done' && !late && i.flag === 'warn' && 'home-due--warn')}>
                   {bucket === 'done' ? doneLabel(i.doneAt) : i.due}
