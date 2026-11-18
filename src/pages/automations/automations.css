@@ -1,0 +1,71 @@
+.au-search { width: 260px; max-width: 100%; }
+.au-select { width: 180px; max-width: 100%; }
+.au-filter { margin-bottom: var(--space-3); }
+.au-flow { gap: var(--space-1); }
+.au-chips { gap: var(--space-1); }
+.au-time { font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
+.au-tpl-act { margin-top: auto; }
+.au-fail-act { margin-top: var(--space-1); }
+
+.automations-bhead { display: flex; align-items: center; gap: var(--space-2-5); flex-wrap: wrap; margin-bottom: var(--space-4); }
+.automations-name { font-size: var(--text-lg); font-weight: var(--weight-semibold); color: var(--text-strong); background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); padding: var(--space-1) var(--space-2); min-width: 0; width: 340px; max-width: 100%; outline: none; }
+.automations-name:hover { border-color: var(--border-default); }
+.automations-name:focus { border-color: var(--border-focus); box-shadow: var(--shadow-focus); background: var(--surface-card); }
+
+.automations-builder { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--space-4); align-items: start; }
+@media (max-width: 1100px) { .automations-builder { grid-template-columns: minmax(0, 1fr) 300px; } }
+@media (max-width: 860px) { .automations-builder { grid-template-columns: 1fr; } }
+
+.automations-canvas { background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: var(--space-6) var(--space-4); min-height: 420px; }
+.automations-stepwrap { display: flex; flex-direction: column; align-items: center; }
+.automations-step { display: flex; gap: var(--space-2-5); width: min(440px, 100%); padding: var(--space-3); background: var(--surface-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); text-align: left; }
+.automations-step:hover { border-color: var(--border-strong); }
+.automations-step.on { border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
+.automations-step > .grow { text-align: left; min-width: 0; }
+.automations-block { display: block; }
+.automations-step .ez-meta { white-space: normal; }
+.automations-stepicon { width: 32px; height: 32px; border-radius: var(--radius-md); display: grid; place-items: center; flex: none; background: var(--surface-sunken); color: var(--text-muted); }
+.automations-stepicon svg { width: 16px; height: 16px; stroke-width: 1.8; }
+.automations-step.trigger .automations-stepicon { background: var(--color-primary-subtle); color: var(--color-primary); }
+.automations-step.condition .automations-stepicon { background: var(--color-info-subtle); color: var(--color-info); }
+.automations-step.branch .automations-stepicon, .automations-step.wait .automations-stepicon { background: var(--color-warning-subtle); color: var(--c-warning-700); }
+.automations-step.action .automations-stepicon { background: var(--color-success-subtle); color: var(--c-success-700); }
+[data-theme="dark"] .automations-step.branch .automations-stepicon, [data-theme="dark"] .automations-step.wait .automations-stepicon { color: var(--color-warning); }
+[data-theme="dark"] .automations-step.action .automations-stepicon { color: var(--color-success); }
+.automations-kind { display: block; }
+.automations-end { text-align: center; }
+.automations-and { width: 26px; flex: none; }
+.automations-link { position: relative; height: 40px; width: 2px; background: var(--border-default); display: flex; align-items: center; justify-content: center; }
+.automations-add { width: 24px; height: 24px; border-radius: var(--radius-circle); background: var(--surface-card); border: 1px solid var(--border-default); display: grid; place-items: center; color: var(--text-muted); }
+.automations-add:hover { color: var(--color-primary); border-color: var(--color-primary); }
+.automations-add svg { width: 14px; height: 14px; }
+.automations-link .popover { left: 50% !important; transform: translateX(-50%); }
+
+.automations-cond { display: grid; grid-template-columns: 1.2fr .8fr 1fr; gap: var(--space-1-5); }
+.automations-cond2 { display: grid; grid-template-columns: 90px 1fr; gap: var(--space-1-5); }
+@media (max-width: 600px) { .automations-cond { grid-template-columns: 1fr; } }
+
+.automations-tpl { padding: var(--space-4) var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); min-height: 170px; }
+.automations-mini { display: flex; flex-direction: column; gap: var(--space-2-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: var(--space-3); background: var(--surface-sunken); color: var(--text-strong); }
+
+.automations-timeline { display: flex; flex-direction: column; }
+.automations-tl { display: flex; gap: var(--space-2-5); padding: var(--space-2) 0; position: relative; color: var(--text-strong); }
+.automations-tl:not(:last-child)::before { content: ''; position: absolute; left: 4px; top: 22px; bottom: -8px; width: 2px; background: var(--border-subtle); }
+.automations-tldot { width: 10px; height: 10px; border-radius: var(--radius-circle); margin-top: 5px; flex: none; background: var(--text-subtle); }
+.automations-tl.ok .automations-tldot { background: var(--color-success); }
+.automations-tl.bad .automations-tldot { background: var(--color-danger); }
+.automations-tl.wait .automations-tldot { background: var(--color-info); }
+
+.automations-err { background: var(--color-danger-subtle); color: var(--color-danger); border-radius: var(--radius-md); padding: var(--space-2) var(--space-2-5); font-size: var(--text-xs); overflow-wrap: anywhere; }
+
+.automations-chpick { height: 28px; padding: 0 var(--space-2-5); font-size: var(--text-xs); border-color: var(--border-default); }
+.automations-chpick[aria-pressed="true"] { background: var(--color-primary-subtle); border-color: var(--c-primary-200); color: var(--color-primary); }
+[data-theme="dark"] .automations-chpick[aria-pressed="true"] { border-color: color-mix(in srgb, var(--c-primary-400) 40%, transparent); }
+
+.automations-wrap { white-space: normal; }
+.automations-join { width: 72px; flex: none; }
+.automations-vars { gap: var(--space-1-5); margin-top: calc(var(--space-2) * -1); }
+.automations-due { display: grid; grid-template-columns: 1fr; gap: var(--space-1-5); }
+.automations-due.two { grid-template-columns: 1fr 90px; }
+.automations-cond--stack { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); }
+.automations-cond--stack > :first-child { grid-column: 1 / -1; }

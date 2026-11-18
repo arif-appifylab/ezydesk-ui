@@ -1,0 +1,30 @@
+/* Super admin · apps */
+.adm-apps-org { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.adm-apps-org > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.adm-apps-logo { width: 24px; height: 24px; border-radius: var(--radius-sm); background: var(--surface-sunken); color: var(--text-muted); display: grid; place-items: center; font-size: 10px; font-weight: var(--weight-semibold); flex: none; }
+.adm-apps-toast { position: fixed; left: var(--space-6); bottom: var(--space-6); z-index: var(--z-toast); background: var(--surface-inverse); color: var(--text-on-inverse); padding: var(--space-2-5) var(--space-4); border-radius: var(--radius-md); font-size: var(--text-sm); box-shadow: var(--shadow-lg); display: flex; align-items: center; gap: var(--space-2); max-width: calc(100vw - 32px); }
+.adm-apps-toast svg { width: 15px; height: 15px; }
+.adm-apps-banner { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-2-5) var(--space-4); border-radius: var(--radius-lg); margin-bottom: var(--space-4); font-size: var(--text-sm); background: var(--color-warning-subtle); color: var(--c-warning-700); flex-wrap: wrap; }
+.adm-apps-banner svg { width: 16px; height: 16px; flex: none; }
+.adm-apps-banner b { color: inherit; }
+.adm-apps-kv { display: grid; grid-template-columns: 150px 1fr; gap: var(--space-2) var(--space-3); margin: 0; font-size: var(--text-sm); }
+.adm-apps-kv dt { color: var(--text-muted); }
+.adm-apps-kv dd { margin: 0; min-width: 0; }
+.adm-apps-toolbar { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; padding: var(--space-2-5) var(--space-4); border-bottom: 1px solid var(--border-subtle); }
+.adm-apps-toolbar .input-icon { width: 240px; max-width: 100%; }
+.adm-apps-toolbar .select { width: auto; }
+.adm-apps-section { margin-bottom: var(--space-4); }
+.adm-apps-layer { position: relative; z-index: 95; }
+.adm-apps-icon { width: 30px; height: 30px; border-radius: var(--radius-md); display: grid; place-items: center; font-size: var(--text-2xs); font-weight: var(--weight-bold); color: var(--color-on-primary); flex: none; }
+.adm-apps-name { display: flex; align-items: center; gap: var(--space-2-5); min-width: 0; }
+.adm-apps-scopes { display: flex; gap: var(--space-1); flex-wrap: wrap; }
+.adm-apps-scopes .chip { font-family: var(--font-mono); font-size: var(--text-2xs); }
+.adm-apps-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1-5); }
+.adm-apps-pick label { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); padding: var(--space-1-5) var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); cursor: pointer; font-family: var(--font-mono); }
+.adm-apps-queue { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.adm-apps-check { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1-5) 0; font-size: var(--text-sm); }
+.adm-apps-check svg { width: 15px; height: 15px; }
+.adm-apps-diff { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: var(--space-2-5) var(--space-3); font-size: var(--text-xs); font-family: var(--font-mono); display: flex; flex-direction: column; gap: var(--space-1); }
+.adm-apps-diff .add { color: var(--c-success-700); }
+@media (max-width: 1100px) { .adm-apps-queue { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .adm-apps-pick { grid-template-columns: 1fr; } }

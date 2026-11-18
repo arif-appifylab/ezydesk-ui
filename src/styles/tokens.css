@@ -1,0 +1,51 @@
+/* Legacy variable names used across the pages, mapped onto the EzyDesk design system tokens
+   (src/styles/ezydesk.css, rules in DESIGN.md). Both themes switch automatically through ezydesk.css,
+   so nothing here needs a dark-mode copy. New code should use the design-system variables directly. */
+:root {
+  color-scheme: light;
+  --bg: var(--surface-page);
+  --panel: var(--surface-card);
+  --panel-2: var(--surface-sunken);
+  --pill: var(--surface-active);
+  --line: var(--border-subtle);
+  --line-2: var(--border-subtle);
+  --fg: var(--text-strong);
+  --muted: var(--text-muted);
+  --faint: var(--text-muted);
+  --accent: var(--color-primary);
+  --accent-strong: var(--color-primary-hover);
+  --accent-soft: var(--color-primary-subtle);
+  --on-accent: var(--color-on-primary);
+  --ok: var(--c-success-700);   --ok-soft: var(--color-success-subtle);
+  --warn: var(--c-warning-700); --warn-soft: var(--color-warning-subtle);
+  --bad: var(--color-danger);   --bad-soft: var(--color-danger-subtle);
+  --info: var(--color-info);    --info-soft: var(--color-info-subtle);
+  --note: var(--note-bg); --note-line: var(--note-border);
+  --shadow: var(--shadow-lg);
+  --r: var(--radius-lg); --r-sm: var(--radius-md);
+  --font: var(--font-sans);
+
+  /* old Bento names */
+  --d4-canvas: var(--surface-page);
+  --d4-heading: var(--text-strong);
+  --d4-tint: var(--surface-hover);
+  --d4-tint-2: var(--surface-active);
+  --d4-raise: var(--surface-card);
+  --d4-float: var(--shadow-sm);
+  --d4-card-line: var(--border-subtle);
+  --d4-card-shadow: var(--shadow-sm);
+  --d4-glow: transparent;
+  --d4-scrim: color-mix(in srgb, var(--c-neutral-950) 45%, transparent);
+  --d4-xs: var(--shadow-xs);
+  --d4-field: var(--surface-card);
+  --d4-field-line: var(--border-default);
+  --d4-solid: var(--color-primary);
+  --d4-solid-hover: var(--color-primary-hover);
+  --d4-on-solid: var(--color-on-primary);
+  --d4-ring: var(--ring-color);
+  --d4-tile: var(--surface-sunken);
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ok: var(--c-success-500); --warn: var(--c-warning-500);
+}

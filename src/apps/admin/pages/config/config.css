@@ -1,0 +1,25 @@
+.adm-config-banner { padding: var(--space-2-5) var(--space-4); border-radius: var(--radius-lg); background: var(--color-warning-subtle); color: var(--c-warning-700); font-size: var(--text-sm); margin-bottom: var(--space-4); }
+.adm-config-split { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--space-4); align-items: start; }
+.adm-config-split > .panel:last-child { position: sticky; top: 0; }
+.adm-config-color { width: 32px; height: 32px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: var(--space-0-5); background: var(--surface-card); cursor: pointer; }
+.adm-config-mail { border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: var(--space-5); background: var(--surface-sunken); font-size: var(--text-sm); }
+.adm-config-mail-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2-5); }
+.adm-config-mark { width: 24px; height: 24px; border-radius: var(--radius-sm); color: var(--color-on-primary); display: grid; place-items: center; font-weight: var(--weight-bold); font-size: var(--text-xs); }
+.adm-config-mail h4 { font-size: var(--text-md); margin: var(--space-4) 0 var(--space-1-5); }
+.adm-config-btn { display: inline-block; margin: var(--space-3) 0 var(--space-4); padding: var(--space-2) var(--space-4); border-radius: var(--radius-md); color: var(--color-on-primary); font-weight: var(--weight-medium); }
+.adm-config-foot { border-top: 1px solid var(--border-subtle); padding-top: var(--space-2-5); font-size: var(--text-2xs); color: var(--text-muted); line-height: 1.6; }
+.adm-config-region { display: flex; gap: var(--space-2-5); align-items: flex-start; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-subtle); cursor: pointer; font-size: var(--text-sm); }
+.adm-config-region b { display: block; font-weight: var(--weight-medium); }
+.adm-config-region small { color: var(--text-muted); font-size: var(--text-xs); }
+.adm-config-region input { margin-top: var(--space-1); accent-color: var(--color-primary); }
+.adm-config-region.on { background: var(--color-primary-subtle); }
+.adm-config-mods { display: grid; grid-template-columns: 1fr; }
+.adm-config-mod { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-2-5) var(--space-4); border-bottom: 1px solid var(--border-subtle); font-size: var(--text-sm); }
+.adm-config-mod:last-child { border-bottom: 0; }
+.adm-config-x { display: inline-grid; place-items: center; margin-left: var(--space-0-5); color: inherit; opacity: 0.7; }
+.adm-config-x svg { width: 12px; height: 12px; }
+.adm-config-link { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); background: var(--surface-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); font-size: var(--text-sm); color: var(--text-strong); text-decoration: none; }
+.adm-config-link:hover { border-color: var(--color-primary); }
+.adm-config-link b { font-weight: var(--weight-medium); }
+.adm-config-link svg { width: 16px; height: 16px; color: var(--text-muted); }
+@media (max-width: 1240px) { .adm-config-split { grid-template-columns: minmax(0, 1fr); } .adm-config-split > .panel:last-child { position: static; } }

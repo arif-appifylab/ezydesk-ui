@@ -1,0 +1,32 @@
+.adm-flags-toolbar { margin: var(--space-4) 0 var(--space-3); }
+.adm-flags-toolbar .input-icon { max-width: 360px; }
+.adm-flags-tags, .adm-flags-enrolled { display: flex; flex-wrap: wrap; gap: var(--space-1-5); align-items: center; }
+.adm-flags-tag { display: inline-flex; align-items: center; gap: var(--space-1-5); height: 30px; padding: 0 var(--space-1) 0 var(--space-1); border-radius: var(--radius-md); background: var(--surface-hover); font-size: var(--text-sm); }
+.adm-flags-tag button { width: 22px; height: 22px; border-radius: var(--radius-sm); display: grid; place-items: center; color: var(--text-muted); }
+.adm-flags-tag button:hover { background: var(--surface-active); color: var(--text-strong); }
+.adm-flags-tag button svg { width: 13px; height: 13px; }
+.adm-flags-range { flex: 1; accent-color: var(--color-primary); min-width: 120px; }
+.adm-flags-killed { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2-5) var(--space-3); border-radius: var(--radius-lg); background: var(--color-danger-subtle); color: var(--color-danger); }
+
+.adm-flags-betas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.adm-flags-beta { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2-5); height: 100%; }
+.adm-flags-beta-ic { width: 32px; height: 32px; border-radius: var(--radius-md); display: grid; place-items: center; flex: none; background: var(--color-primary-subtle); color: var(--color-primary); }
+.adm-flags-beta-ic svg { width: 16px; height: 16px; }
+.adm-flags-wl { color: var(--color-primary); }
+.adm-flags-wl:hover:not(:disabled) { text-decoration: underline; }
+.adm-flags-wl:disabled { color: var(--text-muted); cursor: not-allowed; }
+@media (max-width: 1100px) { .adm-flags-betas { grid-template-columns: 1fr; } }
+
+.adm-flags-matrix-wrap { overflow-x: auto; }
+.adm-flags-matrix { border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); width: 100%; }
+.adm-flags-matrix th, .adm-flags-matrix td { border-bottom: 1px solid var(--border-subtle); padding: var(--space-2) var(--space-1-5); text-align: center; }
+.adm-flags-matrix thead th { font-weight: var(--weight-medium); color: var(--text-muted); font-size: var(--text-xs); vertical-align: bottom; height: 120px; padding-bottom: var(--space-2-5); }
+.adm-flags-matrix thead th:not(.adm-flags-sticky) span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; display: inline-block; }
+.adm-flags-matrix tbody tr:hover td, .adm-flags-matrix tbody tr:hover th { background: var(--surface-hover); }
+.adm-flags-sticky { position: sticky; left: 0; z-index: 1; background: var(--surface-card); text-align: left !important; min-width: 200px; padding-left: var(--space-4) !important; font-weight: var(--weight-regular); }
+.adm-flags-matrix thead .adm-flags-sticky { vertical-align: bottom; }
+.adm-flags-cell { width: 24px; height: 24px; border-radius: var(--radius-md); display: inline-grid; place-items: center; border: 1.5px solid var(--border-subtle); color: var(--color-on-primary); transition: var(--transition-colors); }
+.adm-flags-cell:hover:not(:disabled) { border-color: var(--color-primary); }
+.adm-flags-cell.on { background: var(--color-primary); border-color: var(--color-primary); }
+.adm-flags-cell svg { width: 14px; height: 14px; }
+.adm-flags-cell:disabled { opacity: 0.45; cursor: not-allowed; }

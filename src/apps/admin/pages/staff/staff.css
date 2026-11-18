@@ -1,0 +1,11 @@
+.adm-staff-warn { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-2-5) var(--space-4); border-radius: var(--radius-lg); background: var(--color-warning-subtle); margin-bottom: var(--space-4); font-size: var(--text-sm); }
+.adm-staff-warn svg { width: 16px; height: 16px; color: var(--c-warning-700); flex: none; }
+.adm-staff-ok { width: 14px; height: 14px; color: var(--c-success-700); }
+.adm-staff-matrix th { white-space: normal; min-width: 92px; vertical-align: bottom; }
+.adm-staff-matrix th:first-child { min-width: 240px; }
+.adm-staff-matrix td { padding: var(--space-2) var(--space-4); }
+.adm-staff-matrix .check { margin: 0 auto; }
+.adm-staff-group td { background: var(--surface-sunken); font-size: var(--text-2xs); font-weight: var(--weight-semibold); color: var(--text-muted); text-transform: uppercase; letter-spacing: .03em; padding: var(--space-2) var(--space-4); }
+.adm-staff-matrix tbody tr.adm-staff-group:hover td { background: var(--surface-hover); }
+.adm-staff-lock { display: inline-grid; place-items: center; color: var(--text-muted); }
+.adm-staff-lock svg { width: 14px; height: 14px; }

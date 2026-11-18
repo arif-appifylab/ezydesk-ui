@@ -1,0 +1,11 @@
+/* Pieces outside the dashboard shell. Tokens only (src/styles/ezydesk.css). */
+
+/* Customer-view preview bar (App.jsx, above /widget, /portal, /booking, /meeting). */
+.preview-bar { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-2) var(--space-4); font-size: var(--text-xs); color: var(--text-muted); border-bottom: 1px solid var(--border-subtle); background: var(--surface-card); }
+.preview-bar a { display: inline-flex; align-items: center; gap: var(--space-1-5); font-weight: var(--weight-medium); }
+
+/* Page area contract for the separate admin app (src/apps/admin uses <Content> from layout/parts).
+   The dashboard shell uses .ez-content and its own flush area instead (src/designs/d4/shell.css). */
+.content { flex: 1; overflow: auto; padding: var(--space-2) var(--space-5) var(--space-10); min-height: 0; min-width: 0; }
+.content.flush { padding: 0; overflow: hidden; display: flex; }
+.content.flush > * { flex: 1; min-width: 0; }

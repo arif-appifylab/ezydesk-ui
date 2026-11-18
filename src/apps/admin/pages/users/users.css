@@ -1,0 +1,14 @@
+.adm-users-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-4) 0 var(--space-3); }
+.adm-users-toolbar .input-icon { flex: 1 1 240px; max-width: 360px; }
+.adm-users-toolbar .select { width: auto; }
+.adm-users-foot { padding: var(--space-2-5) var(--space-4); border-top: 1px solid var(--border-subtle); }
+.adm-users-bad { color: var(--color-danger); }
+.adm-users-kv { display: grid; grid-template-columns: 140px 1fr; gap: var(--space-2-5) var(--space-3); margin: 0; font-size: var(--text-sm); }
+.adm-users-kv dt { color: var(--text-muted); }
+.adm-users-kv dd { margin: 0; }
+.adm-users-kv a { color: var(--color-primary); }
+.adm-users-sess { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-2-5) 0; border-bottom: 1px solid var(--border-subtle); font-size: var(--text-sm); }
+.adm-users-sess > svg { color: var(--text-muted); flex: none; }
+.adm-users-note { padding: var(--space-2-5) var(--space-3); border-radius: var(--radius-lg); background: var(--color-danger-subtle); }
+.adm-users-link { text-align: left; }
+.adm-users-link:hover b { text-decoration: underline; }

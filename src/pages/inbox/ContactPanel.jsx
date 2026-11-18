@@ -1,0 +1,301 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { ChevronDown, Plus, Pencil, Ticket, SquareKanban, CalendarDays, Sparkles, BadgeCheck, TriangleAlert, ExternalLink, BookOpen } from 'lucide-react'
+import { Avatar, Button, Menu, MenuItem, MenuLabel, Tabs, Input, cx } from '../../components/ui'
+import { PRODUCTS, IDENTITY_TAGS, TEAM } from '../../data/mock'
+import { KB_ARTICLES, KB_BY_PRODUCT } from './data'
+import { productById, ProductTag, TagChip } from './bits'
+import { OrdersTab, ProductUsage, ChannelsUsed, hasStore, saasFor } from './ContactExtras'
+import { requestHref, cardLink } from './links'
+import { PaymentsList, paymentsIn, AdAttribution } from './payments'
+
+const ME = 'Rafi Hasan'
+const sys = (icon, text, vis = 'agent') => ({ k: 'sys', vis, icon, text, at: 'Just now' })
+const SW = 1.8
+
+const SUMMARY = {
+  t1: 'Trial on Acme CRM, evaluating vendors. Asked about SAML SSO yesterday; Rafi promised a follow-up that was never sent. Lena confirmed SSO works on Business trials. Demo booked for Thu 19 Nov.',
+  t2: 'Client on Acme Pay. November invoice shows $120 instead of $80 because the 3 Nov plan change was prorated twice. Request #1042 is open and card PAY-262 is on the Billing board. Waiting on refund timing.',
+  t4: 'Client on Acme CRM. Custom field columns are missing from the CSV export. Request #1039 is open and card WEB-239 is in QA. Asked for a rough release date.',
+  t7: 'VIP on Acme Pay. Webhook retries return 502 since this morning. Request #1036 and card WEB-232 created and escalated to engineering.',
+}
+
+/** Collapsible section of the details panel. flush: body without side padding (orders list). */
+function Section({ title, children, right, open: initial = true, flush }) {
+  const [open, setOpen] = useState(initial)
+  return (
+    <section className="inbox-sec">
+      <div className="inbox-sec-head">
+        <button type="button" className="inbox-sec-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+          <ChevronDown size={16} strokeWidth={SW} className={cx('inbox-chev', !open && 'closed')} aria-hidden="true" /><h3 className="inbox-sec-title">{title}</h3>
+        </button>
+        {right}
+      </div>
+      {open && <div className={cx('inbox-sec-body', flush && 'flush')}>{children}</div>}
+    </section>
+  )
+}
+
+/** .ez-facts list: label left, value right. */
+const Facts = ({ rows }) => (
+  <dl className="ez-facts inbox-facts">
+    {rows.filter(Boolean).map(([k, v]) => <div key={k} className="inbox-fact"><dt>{k}</dt><dd>{v}</dd></div>)}
+  </dl>
+)
+
+export default function ContactPanel({ t, update, addEvent }) {
+  const [tab, setTab] = useState('details')
+  const [editing, setEditing] = useState(false)
+  const [form, setForm] = useState({ company: t.contact.company ?? '', owner: t.contact.crm?.owner ?? 'Sara Ali' })
+  const [email, setEmail] = useState('')
+  const c = t.contact
+
+  const setContact = (fn, ev) => update(t.id, (x) => ({ ...x, contact: fn(x.contact), messages: ev ? [...x.messages, ev] : x.messages }))
+
+  const addTag = (pid, tag) => setContact((k) => ({ ...k, tags: { ...k.tags, [pid]: [...(k.tags[pid] || []), tag] } }),
+    sys('tag', `Tag "${IDENTITY_TAGS.find((x) => x.id === tag).label}" added for ${productById(pid).name} · synced to CRM`))
+  const removeTag = (pid, tag) => setContact((k) => ({ ...k, tags: { ...k.tags, [pid]: k.tags[pid].filter((x) => x !== tag) } }),
+    sys('tag', `Tag "${IDENTITY_TAGS.find((x) => x.id === tag).label}" removed for ${productById(pid).name} · synced to CRM`))
+
+  const mergeDup = () => update(t.id, (x) => ({
+    ...x,
+    sessions: x.sessions + 1,
+    contact: { ...x.contact, dup: null },
+    messages: [
+      { k: 'session', text: `Session from 9 Nov · Safari on iPhone · ${x.contact.dup.who} · merged` },
+      { k: 'in', text: 'Hi, does Acme CRM work on mobile?', at: '9 Nov, 20:14' },
+      { k: 'bot', text: 'Yes, there are apps for iOS and Android. Here is the guide: "Using Acme CRM on mobile".', at: '9 Nov, 20:14' },
+      ...x.messages,
+      sys('merge', `Thread from ${x.contact.dup.who} merged by ${ME}`),
+    ],
+  }))
+  const notSame = () => setContact((k) => ({ ...k, dup: null }), sys('merge', `Marked as not the same person as ${c.dup.who}`))
+
+  const convert = () => setContact((k) => ({
+    ...k,
+    tags: { ...k.tags, [t.product]: (k.tags[t.product] || []).map((x) => (x === 'trial' ? 'client' : x)) },
+    crm: { ...k.crm, plan: k.crm.plan.replace(' (trial)', ''), trialLeft: null, deal: 'Won · today' },
+  }), sys('check', `Converted to paid by ${ME} · tag changed to Client · CRM deal marked won`))
+
+  const saveEmail = () => {
+    if (!email.includes('@')) return
+    setContact((k) => ({
+      ...k, email,
+      confidence: { level: 'Probable', how: 'Email typed · not verified' },
+      crm: { plan: 'None', owner: 'Sara Ali', deal: 'New lead', score: 20 },
+    }), sys('user', `Email ${email} added · CRM lookup found no match · new contact created`))
+    setEmail('')
+  }
+
+  const saveFields = () => {
+    setContact((k) => ({ ...k, company: form.company || null, crm: k.crm ? { ...k.crm, owner: form.owner } : k.crm }), sys('user', `CRM fields updated by ${ME}`))
+    setEditing(false)
+  }
+
+  const verified = c.confidence.level === 'Verified'
+  const productIds = Object.keys(c.tags)
+  const missingProducts = PRODUCTS.filter((p) => !productIds.includes(p.id))
+  const store = hasStore(c)
+  const saas = saasFor(c)
+  const pays = paymentsIn(t)
+
+  return (
+    <aside className="inbox-side" aria-label="Customer details">
+      <div className="inbox-side-top">
+        <div className="row" style={{ gap: 12 }}>
+          <Avatar name={c.avatarName} size={44} presence={t.online ? 'online' : 'offline'} />
+          <div className="grow" style={{ minWidth: 0 }}>
+            <div className="row" style={{ gap: 6 }}>
+              <span className="ez-row-title">{t.name}</span>
+              {verified && <BadgeCheck size={16} strokeWidth={SW} className="inbox-verified" aria-label="Verified" />}
+            </div>
+            <div className="ez-meta">{c.email ?? 'No email yet'}{c.company && ` · ${c.company}`}</div>
+          </div>
+        </div>
+        {!verified && <div className="ez-meta inbox-conf"><span className={c.confidence.level === 'Probable' ? 'warn' : undefined}>{c.confidence.level}</span> · {c.confidence.how}</div>}
+        {!c.email && (
+          <div className="row" style={{ marginTop: 12, gap: 6 }}>
+            <Input placeholder="Add email to look up in CRM" value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && saveEmail()} aria-label="Email" />
+            <Button size="sm" onClick={saveEmail}>Save</Button>
+          </div>
+        )}
+      </div>
+
+      {c.dup && (
+        <div className="vela-alert vela-alert--warning inbox-dup" role="status">
+          <span className="vela-alert__icon"><TriangleAlert strokeWidth={SW} aria-hidden="true" /></span>
+          <div className="grow">
+            <b>Possible same person</b>
+            <p className="ez-meta" style={{ whiteSpace: 'normal' }}>Thread from {c.dup.who} · {c.dup.how} · <span className="ez-mono">{c.dup.pct}%</span> match. Merges are final.</p>
+            <div className="row" style={{ gap: 6, marginTop: 8 }}>
+              <Button size="sm" onClick={mergeDup}>Merge</Button>
+              <Button size="sm" variant="ghost" onClick={notSame}>Not the same</Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <Tabs className="inbox-side-tabs" value={tab} onChange={setTab} items={[{ id: 'details', label: 'Details' }, { id: 'copilot', label: 'Copilot' }]} />
+
+      {tab === 'details' ? (
+        <div className="inbox-side-scroll">
+          <Section title="Identity tags">
+            <div className="stack sm">
+              {productIds.map((pid) => (
+                <div key={pid} className="inbox-tagrow">
+                  <div className="row between"><ProductTag id={pid} />{pid === t.product && <span className="ez-meta">This thread</span>}</div>
+                  <div className="row wrap" style={{ gap: 4, marginTop: 6 }}>
+                    {c.tags[pid].map((tg) => <TagChip key={tg} id={tg} onRemove={() => removeTag(pid, tg)} />)}
+                    <Menu width={200} trigger={<button type="button" className="inbox-addtag" aria-label={`Add tag for ${productById(pid).name}`}><Plus size={12} strokeWidth={SW} aria-hidden="true" />Tag</button>}>
+                      <MenuLabel>{productById(pid).name}</MenuLabel>
+                      {IDENTITY_TAGS.filter((x) => !c.tags[pid].includes(x.id)).map((x) => (
+                        <MenuItem key={x.id} onClick={() => addTag(pid, x.id)} right={x.custom ? <span className="ez-meta">Custom</span> : null}>{x.label}</MenuItem>
+                      ))}
+                    </Menu>
+                  </div>
+                </div>
+              ))}
+              {missingProducts.map((p) => <div key={p.id} className="ez-meta">Not known in {p.name}</div>)}
+            </div>
+          </Section>
+
+          <Section title="Thread">
+            <Facts rows={[
+              ['Product', (
+                <select className="inbox-inline-select" aria-label="Product" value={t.product} onChange={(e) => {
+                  const p = productById(e.target.value)
+                  addEvent(t.id, sys('sparkles', `Product changed to ${p.name} · moved to the ${p.name} inbox`), { product: p.id, productSuggested: false })
+                }}>
+                  {PRODUCTS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              )],
+              ['Assignee', t.assignee ?? 'Unassigned'],
+              ['Status', t.status[0].toUpperCase() + t.status.slice(1)],
+              ['Shift', t.shift],
+              ['Sessions', <span className="ez-mono">{t.sessions > 1 ? `${t.sessions} merged` : '1'}</span>],
+            ]} />
+          </Section>
+
+          {store && (
+            <Section title="Orders" flush>
+              <OrdersTab t={t} addEvent={addEvent} />
+            </Section>
+          )}
+
+          <Section title="CRM" right={c.crm && (editing
+            ? <Button size="sm" variant="ghost" onClick={saveFields}>Save</Button>
+            : <Button size="sm" variant="ghost" iconOnly icon={Pencil} aria-label="Edit CRM fields" onClick={() => setEditing(true)} />)}>
+            {c.crm ? (
+              <>
+                <Facts rows={[
+                  ['Company', editing ? <input className="inbox-inline-input" aria-label="Company" value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} /> : (c.company ?? '—')],
+                  ['Plan', c.crm.plan],
+                  c.crm.trialLeft != null && ['Trial ends', <span className="warn">in <span className="ez-mono">{c.crm.trialLeft}</span> days</span>],
+                  ['Owner', editing
+                    ? <select className="inbox-inline-select" aria-label="Owner" value={form.owner} onChange={(e) => setForm({ ...form, owner: e.target.value })}>{TEAM.map((m) => <option key={m.name}>{m.name}</option>)}</select>
+                    : c.crm.owner],
+                  ['Deal', c.crm.deal],
+                  ['Lead score', <span className="ez-mono">{c.crm.score}</span>],
+                  ['Open requests', <span className="ez-mono">{c.linked.requests.filter((r) => r.status !== 'Resolved').length}</span>],
+                ]} />
+                <div className="row" style={{ gap: 6, marginTop: 12 }}>
+                  {c.crm.trialLeft != null && <Button size="sm" onClick={convert}>Convert to paid</Button>}
+                  {c.email && <Link to={`/crm/contacts?q=${encodeURIComponent(c.email)}`} className="vela-btn vela-btn--ghost vela-btn--sm"><ExternalLink strokeWidth={SW} aria-hidden="true" />Open in CRM</Link>}
+                </div>
+              </>
+            ) : <p className="ez-meta">No CRM contact yet. Add an email to look one up.</p>}
+          </Section>
+
+          {pays.length > 0 && (
+            <Section title="Payments">
+              <PaymentsList pays={pays} />
+            </Section>
+          )}
+
+          {t.ad && (
+            <Section title="Ad attribution">
+              <AdAttribution ad={t.ad} />
+            </Section>
+          )}
+
+          {saas && (
+            <Section title="Product usage">
+              <ProductUsage saas={saas} />
+            </Section>
+          )}
+
+          <Section title="Channels">
+            <ChannelsUsed t={t} />
+          </Section>
+
+          <Section title="Linked">
+            {c.linked.requests.length + c.linked.cards.length + c.linked.meetings.length === 0 && <p className="ez-meta">Nothing linked yet.</p>}
+            <div className="stack sm">
+              {c.linked.requests.map((r) => <LinkRow key={r.id} icon={Ticket} id={r.id} title={r.title} status={r.status} to={requestHref(r.id, r.status)} />)}
+              {c.linked.cards.map((r) => <LinkRow key={r.id} icon={SquareKanban} id={r.id} title={r.title} status={r.status} to={cardLink(r.id)} />)}
+              {c.linked.meetings.map((r) => <LinkRow key={r.title + r.when} icon={CalendarDays} title={r.title} status={r.when} to={/done/.test(r.when) ? '/calendar/recordings' : '/calendar/week'} />)}
+            </div>
+          </Section>
+
+          <Section title="Past conversations" open={c.past.length > 0}>
+            {c.past.length === 0 ? <p className="ez-meta">First conversation.</p> : (
+              <div className="stack sm">
+                {c.past.map((p) => (
+                  <div key={p.date + p.text} className="inbox-past">
+                    <div className="row between ez-meta"><span><span className="ez-mono">{p.date}</span> · {productById(p.product).name}</span><span>{p.status}</span></div>
+                    <div className="truncate">{p.text}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Section>
+
+          <Section title="Visitor">
+            <Facts rows={[
+              ['Location', <>{c.country} · <span className="ez-mono">{c.localTime}</span></>],
+              ['Company (IP)', c.visitor.ipCompany],
+              ['Source', c.visitor.source],
+            ]} />
+            <div className="ez-overline" style={{ margin: '14px 0 6px' }}>Pages visited</div>
+            <div className="stack sm">{c.visitor.pages.map((p) => <span key={p} className="ez-mono inbox-page">{p}</span>)}</div>
+          </Section>
+        </div>
+      ) : (
+        <div className="inbox-side-scroll">
+          <Section title="Summary">
+            <p>{SUMMARY[t.id] ?? `${t.name} asked: "${t.snippet}" No answer has been confirmed yet.`}</p>
+            <div className="ez-meta row" style={{ marginTop: 8, gap: 4 }}><Sparkles size={14} strokeWidth={SW} aria-hidden="true" />AI · updated just now</div>
+          </Section>
+          <Section title="Suggested articles">
+            <div className="stack sm">
+              {(KB_BY_PRODUCT[t.product] ?? KB_BY_PRODUCT['acme-crm']).items.map((i) => KB_ARTICLES[i]).map((a) => (
+                <div key={a} className="row between">
+                  <span className="row grow" style={{ minWidth: 0 }}><BookOpen size={16} strokeWidth={SW} className="inbox-icon" aria-hidden="true" /><span className="truncate">{a}</span></span>
+                  <Button size="sm" variant="ghost" onClick={() => addEvent(t.id, { k: 'out', by: ME, text: `This guide should help: "${a}"`, at: 'Just now' })}>Share</Button>
+                </div>
+              ))}
+            </div>
+          </Section>
+          <Section title="Related requests">
+            {t.product === 'acme-store'
+              ? <div className="stack sm"><LinkRow icon={Ticket} id="#1019" title="Return for order #4610" status="Resolved" to={requestHref('#1019', 'Resolved')} /></div>
+              : t.product === 'acme-pay'
+              ? <div className="stack sm"><LinkRow icon={Ticket} id="#1025" title="Reports show wrong timezone" status="Resolved" to={requestHref('#1025', 'Resolved')} /><LinkRow icon={Ticket} id="#1035" title="Invoice PDF shows wrong VAT" status="Open" to={requestHref('#1035')} /></div>
+              : <div className="stack sm"><LinkRow icon={Ticket} id="#1032" title="Set up SSO for 40 users" status="Pending" to={requestHref('#1032')} /><LinkRow icon={Ticket} id="#1039" title="CSV export missing custom field columns" status="In progress" to={requestHref('#1039')} /></div>}
+          </Section>
+        </div>
+      )}
+    </aside>
+  )
+}
+
+const LinkRow = ({ icon: I, id, title, status, to }) => {
+  const body = (
+    <>
+      <I size={16} strokeWidth={SW} className="inbox-icon" aria-hidden="true" />
+      <span className="grow truncate">{id && <span className="ez-mono muted">{id} </span>}{title}</span>
+      <span className="ez-meta">{status}</span>
+    </>
+  )
+  return to ? <Link to={to} className="inbox-link-row inbox-link-go">{body}</Link> : <div className="inbox-link-row">{body}</div>
+}

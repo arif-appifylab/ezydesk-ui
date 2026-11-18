@@ -1,0 +1,36 @@
+/* Shared super admin page pieces (admin-kit.jsx). Prefix: adm-kit-. Design-system tokens only. */
+.adm-kit-org { display: inline-flex; align-items: center; gap: var(--space-2-5); min-width: 0; max-width: 100%; }
+.adm-kit-org-text { display: flex; flex-direction: column; min-width: 0; line-height: var(--leading-snug); }
+.adm-kit-stack { display: flex; flex-direction: column; gap: var(--space-4); }
+.adm-kit-body { color: var(--text-muted); line-height: var(--leading-normal); }
+.adm-kit-body b { color: var(--text-strong); }
+.adm-kit-muted { color: var(--text-muted); }
+
+.adm-kit-bars { display: flex; gap: var(--space-2); position: relative; }
+.adm-kit-bars-grid { display: flex; flex-direction: column; justify-content: space-between; padding-bottom: var(--space-5); font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-muted); text-align: right; min-width: 34px; }
+.adm-kit-bars-plot { flex: 1; min-width: 0; display: flex; align-items: stretch; gap: var(--space-1); border-bottom: 1px solid var(--border-subtle); position: relative; }
+.adm-kit-bars-plot::before, .adm-kit-bars-plot::after { content: ""; position: absolute; left: 0; right: 0; height: 1px; background: var(--border-subtle); pointer-events: none; }
+.adm-kit-bars-plot::before { top: 0; }
+.adm-kit-bars-plot::after { top: calc(50% - 10px); }
+.adm-kit-bar { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding-bottom: var(--space-5); cursor: default; }
+.adm-kit-bar > span { width: min(100%, 22px); border-radius: var(--radius-xs) var(--radius-xs) 0 0; background: var(--c-primary-200); transition: var(--transition-colors); }
+[data-theme="dark"] .adm-kit-bar > span { background: var(--c-primary-800); }
+.adm-kit-bar.on > span { background: var(--color-primary); }
+.adm-kit-bar small { position: absolute; bottom: var(--space-0-5); font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); white-space: nowrap; }
+.adm-kit-bars-plot .adm-kit-bar:nth-child(even) small { visibility: hidden; }
+.adm-kit-tip { position: absolute; bottom: calc(100% - 14px); left: 50%; transform: translateX(-50%); z-index: var(--z-tooltip); display: flex; flex-direction: column; align-items: center; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); background: var(--surface-inverse); color: var(--text-on-inverse); font-size: var(--text-2xs); white-space: nowrap; pointer-events: none; box-shadow: var(--shadow-lg); }
+.adm-kit-tip b { font-family: var(--font-mono); font-weight: var(--weight-semibold); }
+.adm-kit-tip span { opacity: 0.75; }
+
+.adm-kit-meter { display: flex; flex-direction: column; gap: var(--space-1-5); min-width: 120px; }
+.adm-kit-meter.compact { gap: var(--space-1); }
+.adm-kit-meter-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--text-xs); color: var(--text-strong); }
+.adm-kit-pct { font-family: var(--font-mono); font-weight: var(--weight-semibold); color: var(--text-muted); }
+.adm-kit-pct.warn { color: var(--c-warning-700); }
+[data-theme="dark"] .adm-kit-pct.warn { color: var(--color-warning); }
+.adm-kit-pct.bad { color: var(--color-danger); }
+.adm-kit-progress--warn .vela-progress__bar { background: var(--color-warning); }
+.adm-kit-health { display: flex; align-items: center; gap: var(--space-2); min-width: 84px; }
+.adm-kit-health .vela-progress { flex: 1; min-width: 44px; }
+.adm-kit-health b { font-family: var(--font-mono); font-weight: var(--weight-medium); font-size: var(--text-xs); width: 22px; text-align: right; color: var(--text-strong); }
+.adm-kit-nowrap { white-space: nowrap; }

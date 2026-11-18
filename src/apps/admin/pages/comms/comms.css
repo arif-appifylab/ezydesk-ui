@@ -1,0 +1,39 @@
+/* Super admin · comms */
+.adm-comms-org { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.adm-comms-org > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.adm-comms-logo { width: 24px; height: 24px; border-radius: var(--radius-sm); background: var(--surface-sunken); color: var(--text-muted); display: grid; place-items: center; font-size: 10px; font-weight: var(--weight-semibold); flex: none; }
+.adm-comms-toast { position: fixed; left: var(--space-6); bottom: var(--space-6); z-index: var(--z-toast); background: var(--surface-inverse); color: var(--text-on-inverse); padding: var(--space-2-5) var(--space-4); border-radius: var(--radius-md); font-size: var(--text-sm); box-shadow: var(--shadow-lg); display: flex; align-items: center; gap: var(--space-2); max-width: calc(100vw - 32px); }
+.adm-comms-toast svg { width: 15px; height: 15px; }
+.adm-comms-banner { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-2-5) var(--space-4); border-radius: var(--radius-lg); margin-bottom: var(--space-4); font-size: var(--text-sm); background: var(--color-warning-subtle); color: var(--c-warning-700); flex-wrap: wrap; }
+.adm-comms-banner svg { width: 16px; height: 16px; flex: none; }
+.adm-comms-banner b { color: inherit; }
+.adm-comms-kv { display: grid; grid-template-columns: 150px 1fr; gap: var(--space-2) var(--space-3); margin: 0; font-size: var(--text-sm); }
+.adm-comms-kv dt { color: var(--text-muted); }
+.adm-comms-kv dd { margin: 0; min-width: 0; }
+.adm-comms-toolbar { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; padding: var(--space-2-5) var(--space-4); border-bottom: 1px solid var(--border-subtle); }
+.adm-comms-toolbar .input-icon { width: 240px; max-width: 100%; }
+.adm-comms-toolbar .select { width: auto; }
+.adm-comms-section { margin-bottom: var(--space-4); }
+.adm-comms-layer { position: relative; z-index: 95; }
+.adm-comms-pick { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+.adm-comms-pick label { display: inline-flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-xs); padding: var(--space-1-5) var(--space-2-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); cursor: pointer; }
+.adm-comms-pick label.on { border-color: var(--color-primary); background: var(--color-primary-subtle); color: var(--color-primary); }
+.adm-comms-pick input { display: none; }
+.adm-comms-est { padding: var(--space-2-5) var(--space-3); border-radius: var(--radius-md); background: var(--surface-sunken); border: 1px solid var(--border-subtle); font-size: var(--text-xs); }
+.adm-comms-cl { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.adm-comms-preview { border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: var(--space-4); font-size: var(--text-sm); line-height: 1.55; }
+.adm-comms-preview h2 { font-size: var(--text-lg); margin: var(--space-1-5) 0 var(--space-2); }
+.adm-comms-preview p { margin: 0 0 var(--space-2); }
+.adm-comms-comp { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2-5) var(--space-4); border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
+.adm-comms-comp:last-child { border-bottom: 0; }
+.adm-comms-comp .select { width: 170px; }
+.adm-comms-uptime { display: flex; gap: 1px; flex: 1; min-width: 160px; max-width: 360px; }
+.adm-comms-uptime i { flex: 1; height: 18px; border-radius: var(--radius-xs); background: var(--color-success); opacity: 0.75; }
+.adm-comms-uptime i.warn { background: var(--color-warning); }
+.adm-comms-uptime i.bad { background: var(--color-danger); }
+.adm-comms-overall { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-4) var(--space-4); border-radius: var(--radius-lg); margin-bottom: var(--space-4); font-weight: var(--weight-semibold); font-size: var(--text-sm); }
+.adm-comms-overall svg { width: 18px; height: 18px; }
+.adm-comms-upd { border-left: 2px solid var(--border-subtle); padding: var(--space-0-5) 0 var(--space-0-5) var(--space-2-5); margin-top: var(--space-2); font-size: var(--text-sm); }
+.adm-comms-upd small { display: block; color: var(--text-muted); font-size: var(--text-2xs); }
+@media (max-width: 1100px) { .adm-comms-cl { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .adm-comms-kv { grid-template-columns: 1fr; } .adm-comms-uptime { display: none; } }

@@ -1,0 +1,6 @@
+.adm-limits-table td { vertical-align: top; }
+.adm-limits-ic { width: 30px; height: 30px; border-radius: var(--radius-md); display: grid; place-items: center; flex: none; background: var(--color-primary-subtle); color: var(--color-primary); margin-top: 1px; }
+.adm-limits-ic svg { width: 15px; height: 15px; }
+.adm-limits-num { display: flex; align-items: center; gap: var(--space-1-5); }
+.adm-limits-num .input { width: 110px; text-align: right; font-family: var(--font-mono); }
+.adm-limits-warn { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--c-warning-700); }

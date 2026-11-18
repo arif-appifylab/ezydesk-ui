@@ -1,0 +1,6 @@
+.adm-audit-diff { width: 100%; margin-top: var(--space-1-5); border-collapse: collapse; font-size: var(--text-xs); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; }
+.adm-audit-diff th { text-align: left; font-weight: var(--weight-medium); color: var(--text-muted); padding: var(--space-2) var(--space-2-5); background: var(--surface-sunken); border-bottom: 1px solid var(--border-subtle); }
+.adm-audit-diff td { padding: var(--space-2) var(--space-2-5); border-bottom: 1px solid var(--border-subtle); vertical-align: top; word-break: break-word; }
+.adm-audit-diff tr:last-child td { border-bottom: 0; }
+.adm-audit-before { background: var(--color-danger-subtle); }
+.adm-audit-after { background: var(--color-success-subtle); }
