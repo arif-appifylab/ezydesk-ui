@@ -1,0 +1,45 @@
+# Round 2: improvements and AI credits — summary
+
+Run on 19 Nov 2026. Scope: build the section B improvements from all seven audit files, and put AI on the owner's model (built-in AI on workspace credits, add more credits, or the workspace's own API key; personal Claude / Codex apps through MCP stay separate and optional). **Nothing is committed.**
+
+- **Backup before this round:** `../ezydesk-ui-backup-before-improvements.tgz` (next to the repo).
+- **Brief all agents worked from:** `audit/BUILD2-BRIEF.md` (on top of `audit/FIX-BRIEF.md`).
+- **Build:** `npx vite build` passes.
+- **Browser check (lead):** 62 dashboard pages, 63 super admin pages and 6 client portal pages opened in turn; all rendered content with no console errors or uncaught exceptions.
+
+## Per area
+
+Full detail, with every decision and skipped item, is in the area report.
+
+| Area | Report | Improvements built | Notes |
+|---|---|---|---|
+| Home, Team, top bar | `01-home-shell-team.md` | 22 of 23 (B3 already done in round 1) | Repeating tasks, natural-language capture, team queue, notification snooze / archive / saved, status with reason and "clear after", status rules for routing, open shifts, timesheets, half days and holidays, onboarding due dates, goal progress |
+| Requests, Help center, portal, widget | `02-requests-helpcenter-portal-widget.md` | 22 of 23 (B2 already done) | Collision, SLA schedules and holidays, side conversations, child requests and trackers, portal forms with approval, portal request tabs, ratings and participants, reader feedback with reasons, review reminders, scheduled publishing, gap reasons, widget requests space, out of office, pre-chat and offline forms, cancel order |
+| Customers | `03-customers-crm.md` | 24 of 25 (B22 already done) | Bulk actions, merge and duplicates, consent per channel, enrol in sequence, lead score history, saved segments, company domains, idle deals, deals table, required fields per stage, send test, A/B options, WhatsApp template states, SMS cost, block email editor, wait-until paths, form spam and double opt-in |
+| Calendar, meetings, Docs | `04-calendar-meetings-docs.md` | 21 of 23 | Routing before the slot picker, out of office, round-robin weights, calendar overlay, waiting room, in-call questions, "send notes to", CRM suggestions with approve, clips, ask across recordings, talk time, verified pages, create cards from text, live card lists, backlinks and suggested edits |
+| Automations, incidents | `05-automations-incidents.md` | All 15 in scope | Version history, replay failed step, auto-pause, error path, rule order and categories, approval step, status page subscribers, update templates, maintenance stages, escalation policy and acknowledge, incident roles and fields, action items to cards, monitor chain, reopen requests, spike detection settings |
+| Reports, Settings, Integrations | `06-reports-settings-integrations.md` | 17 of 18 (B18 already done) | Drill-in, scheduled deliveries, compare toggle, CSV export columns, report rights, private / shared dashboards, ecommerce by agent, custom topics, SCIM, audit export, webhook retries, import error file, help desk imports, connected app permissions, singular section names, payment link amounts |
+| Super admin | `07-super-admin.md` | All 13 | Billing (plans, subscriptions, invoices, failed payments), limits by plan, customer-granted access, impersonation with ticket, flag approvals and history, second-person approval, one incident model, announcement composer, service vs product emails, WhatsApp template pipeline, Meta limits by portfolio, SES standing, dispute evidence |
+| AI agents and credits | `08-ai-agents-credits.md` | All 8 (audit 05 items 7–14) | Agent tests, three-state tool permissions, "why did it do this", content-gap suggestions, QA review, agent versions, human owner, scopes and re-consent |
+| Cross-area connections | `09-connections.md` | — | Settings › Plan & billing, EzyDesk support access, top-bar banner, singular names on Create, inbox `?q=`, one WhatsApp template list, repeating-task seeds, one holiday list, delegate to AI agents, notifications for auto-paused rules and expired docs, meeting topics in Reports |
+
+## AI on credits
+
+- Shared store `src/data/aiCredits.js` (shared between open tabs): included 3,000 a month with the Growth plan, 1,000 added from a credit pack (INV-1205), 2,140 used, cap 3,800, own-key option.
+- AI › Connections shows the credits, "Add credits", the cap, and the choice between credits and an own Anthropic or OpenAI key. Personal AI apps are described as working on the person's own subscription and not powering EzyDesk's screens.
+- Every AI feature in the app shows "Uses your workspace AI credits · N left" (or "Uses your … API key"), spends credits when it runs, and stops with "Out of AI credits · Add credits" when the balance or cap is reached.
+- Removed everywhere: "EzyDesk has no built-in AI", "Uses / Suggested by your connected Claude via EzyDesk MCP", "Generated by Claude, connected via EzyDesk MCP".
+- Super admin: credits per plan (Starter 500, Growth 3,000, Business 10,000, Trial 300), per-org usage, own-key orgs, staff credit grants with reason and audit log.
+
+## Lead changes this round
+
+- Added `src/data/aiCredits.js` and the Ask AI footer line; made the store shared between tabs.
+- Inbox: AI writing tools and draft rewrites spend credits and show the source line; round robin skips people who are Away, in a meeting or on Do not disturb and picks the on-shift teammate with the fewest open conversations; the operators popup shows the away reason.
+- Labels: sidebar "AI agents" and "Status page"; the Settings audit log opens the exact AI action-log entry.
+
+## Not verified
+
+- Phone layouts and dark mode were not checked by the lead (the AI agent checked its four pages at 375 px).
+- Most per-feature flows were clicked through only by the area agents, often with in-page scripts; the lead checked that every page renders without errors and spot-checked AI › Connections.
+- Cross-tab behaviour (credits spent in the meeting room reaching the dashboard, portal ↔ desk) was not clicked through in two tabs.
+- Downloads (CSV, .ics) were not opened.

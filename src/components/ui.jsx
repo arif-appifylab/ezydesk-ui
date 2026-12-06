@@ -149,6 +149,15 @@ export function Segmented({ items, value, onChange, size }) {
   )
 }
 
+/**
+ * Keyboard access for a clickable row that cannot be a <button> (table rows, list rows):
+ * <tr onClick={open} {...rowKeys(open)}>. Enter or Space on the row itself runs the action.
+ */
+export const rowKeys = (onActivate) => (onActivate ? {
+  tabIndex: 0,
+  onKeyDown: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onActivate(e) } },
+} : {})
+
 /** columns: [{key, label, width, align, render(row)}] */
 export function Table({ columns, rows, onRowClick }) {
   return (
@@ -157,7 +166,7 @@ export function Table({ columns, rows, onRowClick }) {
         <thead><tr>{columns.map((c) => <th key={c.key} style={{ width: c.width, textAlign: c.align }}>{c.label}</th>)}</tr></thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={r.id ?? i} className={onRowClick ? 'clickable' : ''} onClick={onRowClick ? () => onRowClick(r) : undefined}>
+            <tr key={r.id ?? i} className={onRowClick ? 'clickable' : ''} onClick={onRowClick ? () => onRowClick(r) : undefined} {...rowKeys(onRowClick && (() => onRowClick(r)))}>
               {columns.map((c) => <td key={c.key} style={{ textAlign: c.align }}>{c.render ? c.render(r) : r[c.key]}</td>)}
             </tr>
           ))}
@@ -270,6 +279,20 @@ export function Modal({ open, onClose, title, children, footer, width }) {
         {footer && <div className="vela-dialog__footer">{footer}</div>}
       </div>
     </div>
+  )
+}
+
+/**
+ * The one confirm dialog. Use before anything destructive that cannot be undone
+ * (reversible actions use a toast with Undo instead: toastUndo in pages/settings/toast.js).
+ * <Confirm open={!!del} title="Delete form?" confirmLabel="Delete form" danger onConfirm={...} onClose={...}>One sentence on what happens.</Confirm>
+ */
+export function Confirm({ open, onClose, onConfirm, title, children, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger }) {
+  return (
+    <Modal open={open} onClose={onClose} title={title} width={440}
+      footer={<><Button onClick={onClose}>{cancelLabel}</Button><Button variant={danger ? 'danger' : 'primary'} onClick={() => { onConfirm?.(); onClose?.() }}>{confirmLabel}</Button></>}>
+      {children && <p className="ez-kit-confirm__text">{children}</p>}
+    </Modal>
   )
 }
 

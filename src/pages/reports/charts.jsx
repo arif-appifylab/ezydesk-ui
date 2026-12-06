@@ -1,5 +1,6 @@
 // Minimal SVG/CSS charts, coloured from design tokens: first series primary, second accent, neutrals for gridlines.
 import { useLayoutEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 function useWidth() {
   const ref = useRef(null)
@@ -64,7 +65,8 @@ function Readout({ series, labels, i, fmt, hint }) {
 }
 
 /** Bars. series: [{name, values}] (max 2: accent + grey), labels: string[] */
-export function BarChart({ series, labels, height = 190, fmt = (v) => Math.round(v).toLocaleString(), yLabel, refLine, below }) {
+/** onBarClick(i): drill in to what the bars of period i count. Bars become buttons (Enter or Space opens them). */
+export function BarChart({ series, labels, height = 190, fmt = (v) => Math.round(v).toLocaleString(), yLabel, refLine, below, onBarClick }) {
   const [ref, w] = useWidth()
   const [hov, setHov] = useState(null)
   const max = niceMax(Math.max(...series.flatMap((s) => s.values), refLine?.value ?? 0))
@@ -79,7 +81,9 @@ export function BarChart({ series, labels, height = 190, fmt = (v) => Math.round
       <svg width={w} height={height} role="img" aria-label={yLabel} onMouseLeave={() => setHov(null)}>
         <Axis w={w} h={height} max={max} fmt={fmt} labels={labels} step={step} />
         {labels.map((_, i) => (
-          <g key={i} onMouseEnter={() => setHov(i)}>
+          <g key={i} onMouseEnter={() => setHov(i)}
+            {...(onBarClick ? { role: 'button', tabIndex: 0, className: 'rep-bar-btn', 'aria-label': `${labels[i]}: ${series.map((s) => `${s.name} ${fmt(s.values[i])}`).join(', ')}. Open the list`,
+              onClick: () => onBarClick(i), onFocus: () => setHov(i), onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onBarClick(i) } } } : {})}>
             <rect x={PAD.l + gw * i} y={PAD.t} width={gw} height={ih} fill={hov === i ? 'var(--surface-hover)' : 'transparent'} />
             {series.map((s, j) => {
               const bh = (s.values[i] / max) * ih
@@ -94,7 +98,7 @@ export function BarChart({ series, labels, height = 190, fmt = (v) => Math.round
         })()}
       </svg>
       {below}
-      <Readout series={series} labels={labels} i={hov} fmt={fmt} />
+      <Readout series={series} labels={labels} i={hov} fmt={fmt} hint={onBarClick ? 'Hover for values, click a bar to see the list' : undefined} />
     </div>
   )
 }
@@ -133,14 +137,14 @@ export function LineChart({ series, labels, height = 190, fmt = (v) => Math.roun
   )
 }
 
-/** Ranked horizontal bars (CSS). rows: [{label, value, note}] */
+/** Ranked horizontal bars (CSS). rows: [{label, value, note, to}]; `to` links the label to the list it counts. */
 export function HBars({ rows, fmt = (v) => Math.round(v).toLocaleString(), accentFirst = false }) {
   const max = Math.max(...rows.map((r) => r.value)) || 1
   return (
     <div className="rep-hbars">
       {rows.map((r, i) => (
         <div key={r.label} className="rep-hbar">
-          <span className="rep-hbar-l truncate" title={r.label}>{r.label}</span>
+          <span className="rep-hbar-l truncate" title={r.label}>{r.to ? <Link to={r.to} className="rep-link">{r.label}</Link> : r.label}</span>
           <div className="rep-hbar-t"><span style={{ width: `${(r.value / max) * 100}%` }} className={accentFirst && i > 0 ? 'grey' : ''} /></div>
           <span className="rep-hbar-v ez-mono">{fmt(r.value)}{r.note && <span className="muted"> {r.note}</span>}</span>
         </div>

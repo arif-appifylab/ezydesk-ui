@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Search, RefreshCw, Check, Megaphone, ListFilter, SquarePen, UserRound, UsersRound, UserX, CircleCheck, RotateCcw, Ellipsis } from 'lucide-react'
 import { Avatar, Chip, Button, Empty, Input, Menu, MenuItem, MenuLabel, MenuSep, Modal, Segmented, Tag, cx } from '../../components/ui'
-import { IDENTITY_TAGS, ROUTING_TEAMS, TEAM } from '../../data/mock'
+import { TEAM } from '../../data/mock'
+import { identityTagsStore } from '../../data/workspace'
+import { teamsStore } from '../settings/catalog'
 import { THREADS, BACKLOG, BACKLOG_KINDS, threadsForView, viewOf } from './data'
 import { ProductTag, firstName } from './bits'
 import ViewMenu from './ViewMenu'
@@ -29,11 +31,11 @@ let nextSplit = 1
 const narrow = () => typeof window !== 'undefined' && window.matchMedia?.('(max-width: 1360px)').matches
 
 // Assignee filter of the All view: any | me | none | p:<person> | t:<team id>
-const assigneeLabel = (a) => (a === 'me' ? 'Me' : a === 'none' ? 'Unassigned' : a.startsWith('p:') ? a.slice(2) : ROUTING_TEAMS.find((x) => x.id === a.slice(2))?.name)
+const assigneeLabel = (a) => (a === 'me' ? 'Me' : a === 'none' ? 'Unassigned' : a.startsWith('p:') ? a.slice(2) : teamsStore.get().find((x) => x.id === a.slice(2))?.name)
 const assigneeMatch = (a, t) => a === 'any'
   || (a === 'me' && t.assignee === ME) || (a === 'none' && !t.assignee)
   || (a.startsWith('p:') && t.assignee === a.slice(2))
-  || (a.startsWith('t:') && !!ROUTING_TEAMS.find((x) => x.id === a.slice(2))?.members.includes(t.assignee))
+  || (a.startsWith('t:') && !!teamsStore.get().find((x) => x.id === a.slice(2))?.members.includes(t.assignee))
 
 // Search covers every conversation and the full message text. Returns the matching line, or '' for a match on the contact.
 function searchHit(t, ql) {
@@ -70,11 +72,14 @@ function ThreadsView({ page }) {
   const [ctx, setCtx] = useState(null) // row menu: { id, x, y }
   const [blockId, setBlockId] = useState(null)
   const [insert, setInsert] = useState(null) // text for the chat box, from Copilot › Share
-  // Deep links: /inbox/<view>?thread=<id> (or ?t=<id>) opens that thread, in any view.
+  // Deep links: /inbox/<view>?thread=<id> (or ?t=<id>) opens that thread, in any view. ?q=<text> searches.
   // ?campaign=<id> lists the replies to that CRM campaign, with a dismissible filter chip.
   const [params, setParams] = useSearchParams()
   const linked = params.get('thread') ?? params.get('t')
   const campaignId = params.get('campaign')
+  // ?q=<text> prefills the search (Reports drill-ins and AI topics open a filtered list).
+  const linkedQ = params.get('q')
+  useEffect(() => { if (linkedQ != null) setQ(linkedQ) }, [linkedQ])
   const campaign = campaignId ? CAMPAIGNS.find((c) => c.id === campaignId) ?? { id: campaignId, name: campaignId } : null
   const [selected, setSelectedState] = useState(() => linked)
   // Phone: the list shows first; a conversation opens full width once one is picked.
@@ -197,7 +202,7 @@ function ThreadsView({ page }) {
     setTimeout(() => setCheck({ last: 'just now', running: false }), 1400)
   }
 
-  const productTags = IDENTITY_TAGS.filter((t) => tagCounts[t.id])
+  const productTags = identityTagsStore.get().filter((t) => tagCounts[t.id])
   const filterOn = channel !== 'all' || fromAd
   const assigneeOn = isAll && assignee !== 'any'
   const people = [...new Set(threads.filter((t) => isActive(t) && t.assignee && t.assignee !== ME).map((t) => t.assignee))]
@@ -227,7 +232,7 @@ function ThreadsView({ page }) {
                   ))}
                   <MenuSep />
                   <MenuLabel>Team</MenuLabel>
-                  {ROUTING_TEAMS.map((g) => (
+                  {teamsStore.get().map((g) => (
                     <MenuItem key={g.id} icon={UsersRound} onClick={() => setAssignee(`t:${g.id}`)} right={assignee === `t:${g.id}` ? tick : null}>{g.name}</MenuItem>
                   ))}
                 </Menu>

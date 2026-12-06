@@ -1,6 +1,8 @@
 // Date + time helpers for the time-blocking calendar. Today is Tue 17 Nov 2026, now 10:40.
-export const TODAY = new Date(2026, 10, 17)
-export const NOW = 10 * 60 + 40
+import { DEMO } from '../../data/clock'
+
+export const TODAY = new Date(DEMO.date.getFullYear(), DEMO.date.getMonth(), DEMO.date.getDate())
+export const NOW = DEMO.minutes
 export const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 export const MON = MONTHS.map((m) => m.slice(0, 3))

@@ -1,5 +1,5 @@
 /* Requests (tickets) section, on the EzyDesk design system (ezydesk.css). */
-.tickets-viewbar { margin: 0 0 var(--space-2); }
+
 .tickets-acc { color: var(--color-primary) !important; }
 .tickets-muted-icon { color: var(--text-subtle); flex: none; }
 
@@ -92,3 +92,42 @@
   .tickets-search { width: 180px; }
   .tickets-sel { width: 140px; }
 }
+
+/* audit fixes */
+.tickets-page .ez-page-title .ez-kit-menu { display: inline-block; }
+.tickets-page .ez-page-title .ez-view-btn { height: auto; padding: 0 var(--space-2); font: inherit; letter-spacing: inherit; color: inherit; }
+.tickets-page .ez-page-title .ez-view-btn svg { width: 20px; height: 20px; }
+.tickets-page .ez-page-title .ez-menu { font-size: var(--text-sm); font-weight: var(--weight-regular); letter-spacing: 0; }
+.tickets-footer { flex-wrap: wrap; row-gap: var(--space-2); min-height: 48px; }
+.tickets-sheet-head { flex-wrap: wrap; }
+.tickets-sheet-actions { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+.tickets-tag-input { width: 88px; height: 24px; padding: 0 var(--space-2); font-size: var(--text-xs); }
+.tickets-field-wrap { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-page); }
+.tickets-field-wrap > .tickets-field { border: 0; background: none; gap: var(--space-1); }
+.tickets-field-edit { padding: var(--space-3); border-top: 1px solid var(--border-subtle); background: var(--surface-card); border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.tickets-action { display: flex; align-items: center; gap: var(--space-2); }
+.tickets-action > select, .tickets-action > input { flex: 1; min-width: 0; }
+.tickets-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@media (max-width: 760px) {
+  .tickets-sheet-head > .grow { flex-basis: 100%; }
+  .tickets-search { width: 100%; }
+  .tickets-toolbar { flex-wrap: wrap; }
+}
+
+/* round 2: collision, AI line, side conversations, schedules */
+.tickets-collision { display: inline-flex; align-items: center; gap: var(--space-1-5); margin-right: var(--space-2); }
+.tickets-collision .ez-meta { display: inline-flex; align-items: center; gap: var(--space-1); }
+.tickets-collide-note { display: flex; align-items: center; gap: var(--space-1-5); margin-bottom: var(--space-2); color: var(--c-warning-700); white-space: normal; }
+[data-theme="dark"] .tickets-collide-note { color: var(--color-warning); }
+.tickets-ai-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); padding: 0 var(--space-4) var(--space-1-5); white-space: normal; }
+.tickets-ai-line a { color: var(--text-link); }
+button.tickets-link { width: 100%; text-align: left; font: inherit; cursor: pointer; }
+.tickets-side { display: flex; flex-direction: column; gap: var(--space-1-5); padding: var(--space-2-5) var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.tickets-side-msg { padding: var(--space-1-5) var(--space-2); background: var(--surface-page); border-radius: var(--radius-sm); }
+.tickets-hours { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: var(--space-2); align-items: center; }
+.tickets-holiday { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1-5) 0; border-bottom: 1px solid var(--border-subtle); }
+.tickets-tracker-chip { margin-left: var(--space-2); }
+.tickets-ai-hint { white-space: normal; }
+.tickets-ai-hint a { color: var(--text-link); }
+.tickets-linkbtn { padding: 0; color: var(--text-link); font: inherit; background: none; border: 0; cursor: pointer; }
+.tickets-linkbtn:hover { text-decoration: underline; }

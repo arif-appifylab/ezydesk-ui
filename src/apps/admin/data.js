@@ -12,8 +12,9 @@ export const STAFF = [
 ]
 
 // status: active | trial | at-risk | suspended | deletion
+// aiActions30: AI actions this month (1 action = 1 AI credit). Acme matches the dashboard (src/data/aiCredits.js: 2,140 used).
 export const ORGS = [
-  { id: 'acme', name: 'Acme Inc.', domain: 'acme.com', type: 'SaaS + Ecommerce', country: 'United States', status: 'active', seats: 14, products: 3, chats30: 4210, aiActions30: 1820, created: '12 Feb 2026', owner: 'Arif Sarkar', health: 92 },
+  { id: 'acme', name: 'Acme Inc.', domain: 'acme.com', type: 'SaaS + Ecommerce', country: 'United States', status: 'active', seats: 13, products: 3, chats30: 4210, aiActions30: 2140, created: '12 Feb 2026', owner: 'Arif Sarkar', health: 92 },
   { id: 'rossi', name: 'Rossi Labs', domain: 'rossilabs.it', type: 'SaaS', country: 'Italy', status: 'active', seats: 8, products: 1, chats30: 1290, aiActions30: 640, created: '3 Mar 2026', owner: 'Marco Rossi', health: 88 },
   { id: 'kite', name: 'Kite HQ', domain: 'kitehq.com', type: 'SaaS', country: 'India', status: 'trial', seats: 5, products: 1, chats30: 210, aiActions30: 95, created: '9 Nov 2026', owner: 'Priya Mehta', health: 71, trialEnds: '23 Nov' },
   { id: 'hoshi', name: 'Hoshi', domain: 'hoshi.jp', type: 'Ecommerce', country: 'Japan', status: 'active', seats: 11, products: 2, chats30: 3380, aiActions30: 2100, created: '21 Jan 2026', owner: 'Yuki Tanaka', health: 95 },
@@ -24,6 +25,7 @@ export const ORGS = [
   { id: 'fjord', name: 'Fjord Apparel', domain: 'fjordapparel.no', type: 'Ecommerce', country: 'Norway', status: 'deletion', seats: 3, products: 1, chats30: 40, aiActions30: 0, created: '7 Jul 2026', owner: 'Ingrid Berg', health: 20, deletionOn: '24 Nov' },
   { id: 'carter', name: 'Carter & Co', domain: 'carterco.us', type: 'Services', country: 'United States', status: 'trial', seats: 2, products: 1, chats30: 64, aiActions30: 30, created: '12 Nov 2026', owner: 'John Carter', health: 64, trialEnds: '26 Nov' },
 ]
-export const ORG_TOTALS = { orgs: 128, activeUsers: 3940, chatsToday: 22410, aiActionsToday: 8930, mrrHidden: true }
+// Platform totals. 128 orgs, mostly small teams: about 1,700 users and 2,400 chats a day (the 10 demo orgs are among the largest).
+export const ORG_TOTALS = { orgs: 128, users: 1712, activeUsers: 1388, chatsToday: 2410, aiActionsToday: 1030, mrrHidden: true }
 
 export const orgById = (id) => ORGS.find((o) => o.id === id)

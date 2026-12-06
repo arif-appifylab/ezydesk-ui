@@ -375,3 +375,4 @@
 .inbox-mb-cursor b { margin-top: 14px; padding: 1px var(--space-1-5); border-radius: var(--radius-sm); background: var(--color-primary); color: var(--color-on-primary); font-size: var(--text-2xs); font-weight: var(--weight-semibold); }
 .inbox-star--lg { width: 20px; height: 20px; }
 .inbox-cmt-note { margin-top: var(--space-2-5); max-width: 100%; align-self: stretch; }
+.inbox-ai-source { padding: var(--space-1-5) var(--space-2-5); white-space: normal; }

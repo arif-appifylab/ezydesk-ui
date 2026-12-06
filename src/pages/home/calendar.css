@@ -134,3 +134,18 @@
 .home-sync-menu { display: inline-flex; }
 /* On phones the header actions wrap to the left, so the menu opens to the right of its button */
 @media (max-width: 760px) { .home-sync-menu .ez-menu { right: auto !important; left: 0 !important; max-width: calc(100vw - var(--space-8, 32px)); } }
+
+/* To-schedule rows: the row is a button (open / drag), with a schedule button for touch and keyboard */
+.home-drag-row { display: flex; align-items: center; padding-right: var(--space-2); }
+.home-drag-row:hover { background: var(--surface-hover); }
+.home-drag { flex: 1; min-width: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; }
+.home-drag:hover { background: none; }
+.home-drag:focus-visible, .home-it-open:focus-visible { outline: none; box-shadow: var(--shadow-focus); border-radius: var(--radius-sm); }
+.home-drag-text { display: flex; flex-direction: column; min-width: 0; }
+.home-sched-btn { flex: none; opacity: 0; }
+.home-drag-row:hover .home-sched-btn, .home-sched-btn:focus-visible { opacity: 1; }
+@media (hover: none), (pointer: coarse) { .home-sched-btn { opacity: 1; } }
+/* Blocks and meetings: the body is the button that opens them */
+.home-it-open { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+/* Phone: the week keeps readable day columns and scrolls sideways */
+@media (max-width: 760px) { .home-grid--week { min-width: 620px; } }

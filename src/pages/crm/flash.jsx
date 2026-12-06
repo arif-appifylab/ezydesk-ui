@@ -1,25 +1,13 @@
 // Small confirmation toast for actions that would hit a backend. Shared by the CRM, Calendar,
 // Knowledge Base, Client Portal and Incidents pages: const [flash, flashNode] = useFlash()
-// Uses the design-system toast (.ez-toast, bottom left).
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+// It is the one toast of the app (pages/settings/toast.js); flashNode stays in the signature and renders nothing.
+import { toast, toastUndo } from '../settings/toast'
+
+/** flash('Saved') · flash('Step removed', undoFn) · flash('Board created', { label: 'Open board', onClick }) */
+const flash = (msg, action) => (typeof action === 'function' ? toastUndo(msg, action) : toast(msg, action))
 
 export function useFlash() {
-  const [msg, setMsg] = useState('')
-  const timer = useRef()
-  useEffect(() => () => clearTimeout(timer.current), [])
-  const flash = useCallback((m) => {
-    setMsg(m)
-    clearTimeout(timer.current)
-    timer.current = setTimeout(() => setMsg(''), 2800)
-  }, [])
-  const node = msg
-    ? createPortal(
-      <div className="ez-toast-region" aria-live="polite">
-        <div className="ez-toast" role="status" style={{ maxWidth: 'min(520px, calc(100vw - 48px))' }}>{msg}</div>
-      </div>, document.body)
-    : null
-  return [flash, node]
+  return [flash, null]
 }
 
 // Opens the client portal app (portal.html) in a new tab.

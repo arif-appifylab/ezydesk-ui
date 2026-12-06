@@ -36,7 +36,7 @@
 .automations-end { text-align: center; }
 .automations-and { width: 26px; flex: none; }
 .automations-link { position: relative; height: 40px; width: 2px; background: var(--border-default); display: flex; align-items: center; justify-content: center; }
-.automations-add { width: 24px; height: 24px; border-radius: var(--radius-circle); background: var(--surface-card); border: 1px solid var(--border-default); display: grid; place-items: center; color: var(--text-muted); }
+.automations-add { width: 32px; height: 32px; flex: none; border-radius: var(--radius-circle); background: var(--surface-card); border: 1px solid var(--border-default); display: grid; place-items: center; color: var(--text-muted); }
 .automations-add:hover { color: var(--color-primary); border-color: var(--color-primary); }
 .automations-add svg { width: 14px; height: 14px; }
 .automations-link .popover { left: 50% !important; transform: translateX(-50%); }
@@ -58,7 +58,7 @@
 
 .automations-err { background: var(--color-danger-subtle); color: var(--color-danger); border-radius: var(--radius-md); padding: var(--space-2) var(--space-2-5); font-size: var(--text-xs); overflow-wrap: anywhere; }
 
-.automations-chpick { height: 28px; padding: 0 var(--space-2-5); font-size: var(--text-xs); border-color: var(--border-default); }
+.automations-chpick { height: 32px; padding: 0 var(--space-2-5); font-size: var(--text-xs); border-color: var(--border-default); }
 .automations-chpick[aria-pressed="true"] { background: var(--color-primary-subtle); border-color: var(--c-primary-200); color: var(--color-primary); }
 [data-theme="dark"] .automations-chpick[aria-pressed="true"] { border-color: color-mix(in srgb, var(--c-primary-400) 40%, transparent); }
 
@@ -69,3 +69,33 @@
 .automations-due.two { grid-template-columns: 1fr 90px; }
 .automations-cond--stack { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); }
 .automations-cond--stack > :first-child { grid-column: 1 / -1; }
+
+/* branch paths on the canvas */
+.automations-paths { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; font-size: var(--text-xs); color: var(--text-muted); }
+.automations-paths b { display: inline-block; width: 28px; font-weight: var(--weight-medium); color: var(--text-strong); }
+.au-a { color: var(--text-link); font: inherit; padding: 0; background: none; }
+.au-a:hover { text-decoration: underline; }
+.automations-bhead .ez-kit-menu { flex: none; }
+
+/* rules grouped by category (run order) */
+.au-group th { background: var(--surface-sunken); font-family: var(--font-mono); font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted); font-weight: var(--weight-medium); padding-top: var(--space-2); padding-bottom: var(--space-2); }
+.au-order-h { margin-bottom: var(--space-1-5); }
+.au-order { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) 0; border-bottom: 1px solid var(--border-subtle); min-height: 40px; }
+.au-order:last-child { border-bottom: 0; }
+
+/* branch paths drawn as two lanes under the branch step */
+.automations-lanes { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); width: min(440px, 100%); margin-top: var(--space-2); }
+.automations-lane { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; text-align: left; padding: var(--space-2) var(--space-2-5); background: var(--surface-card); border: 1px dashed var(--border-default); border-radius: var(--radius-md); color: var(--text-strong); font: inherit; min-height: 40px; }
+.automations-lane:hover { border-color: var(--border-strong); }
+.automations-lane.on { border-color: var(--color-primary); }
+
+/* approval steps and AI steps */
+.automations-step.approval .automations-stepicon { background: var(--color-info-subtle); color: var(--color-info); }
+.automations-ai { color: var(--color-primary); flex: none; display: inline-flex; padding-top: 2px; }
+.automations-ailine { display: flex; gap: var(--space-1-5); align-items: flex-start; margin-top: var(--space-3); }
+.automations-ailine svg { flex: none; margin-top: 1px; color: var(--color-primary); }
+.automations-mid { align-self: center; }
+
+/* version history */
+.automations-ver { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--border-subtle); }
+.automations-ver:last-child { border-bottom: 0; }

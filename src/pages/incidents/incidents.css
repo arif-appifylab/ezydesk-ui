@@ -7,7 +7,7 @@
 .inc-cell-time { font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
 .inc-tabs { padding: 0 var(--space-5); }
 .inc-tabs .ez-kit-tabs { margin-bottom: 0; }
-.inc-stages { display: flex; gap: var(--space-1-5); padding: var(--space-3) var(--space-5) var(--space-1); flex-wrap: wrap; }
+.inc-stages { list-style: none; margin: 0; display: flex; gap: var(--space-1-5); padding: var(--space-3) var(--space-5) var(--space-1); flex-wrap: wrap; }
 .inc-stage { display: inline-flex; align-items: center; gap: var(--space-1-5); height: 28px; padding: 0 var(--space-2-5); border-radius: var(--radius-pill); border: 1px solid var(--border-subtle); font-size: var(--text-xs); color: var(--text-muted); }
 .inc-stage-dot { width: 8px; height: 8px; border-radius: var(--radius-circle); background: var(--border-default); }
 .inc-stage.done { color: var(--text-strong); }
@@ -25,7 +25,7 @@
 .inc-composer-head { margin-bottom: var(--space-2); }
 .inc-composer-foot { margin-top: var(--space-2); }
 .inc-notify { gap: var(--space-4); color: var(--text-muted); }
-.inc-mini { height: 28px; width: 140px; font-size: var(--text-xs); padding: 0 var(--space-2); }
+.inc-mini { height: 32px; width: 140px; font-size: var(--text-xs); padding: 0 var(--space-2); }
 .inc-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--border-subtle); }
 .inc-row:last-child { border-bottom: 0; }
 .inc-row > svg { flex: none; }
@@ -53,7 +53,7 @@
 .inc-bars span { flex: 1; min-width: 1px; border-radius: 2px; background: var(--color-success); opacity: .75; }
 .inc-bars span.warn { background: var(--color-warning); opacity: 1; }
 .inc-bars span.bad { background: var(--color-danger); opacity: 1; }
-.inc-status { width: 190px; flex: none; height: 30px; font-size: var(--text-xs); }
+.inc-status { width: 190px; flex: none; height: 32px; font-size: var(--text-xs); }
 .inc-status.ok { color: var(--c-success-700); } .inc-status.warn { color: var(--c-warning-700); } .inc-status.bad { color: var(--color-danger); } .inc-status.info { color: var(--color-info); }
 [data-theme="dark"] .inc-status.ok { color: var(--color-success); } [data-theme="dark"] .inc-status.warn { color: var(--color-warning); }
 .inc-legend { margin-top: var(--space-3); gap: var(--space-4); }
@@ -83,3 +83,54 @@ button.inc-link { width: 100%; text-align: left; color: var(--text-strong); font
 .inc-pub { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: var(--space-2-5) var(--space-3); background: var(--surface-sunken); color: var(--text-strong); }
 .inc-pub-upd { margin-top: var(--space-1-5); }
 .inc-pub-row { padding: var(--space-1-5) 0; border-bottom: 1px solid var(--border-subtle); }
+
+/* incident channels (Slack and Discord) on the on-call page */
+.inc-chan { display: flex; align-items: center; gap: var(--space-3); min-height: 32px; }
+.inc-chan-text { min-width: 0; color: var(--text-strong); }
+
+/* links in drawers and the details panel (button or <a>) */
+a.inc-link { color: var(--text-strong); text-decoration: none; }
+.inc-link--static { cursor: default; }
+.inc-link--static:hover { background: none; }
+.inc-link .ok { color: var(--color-success); }
+.inc-nowrap { white-space: nowrap; flex: none; }
+.inc-search { width: 260px; max-width: 100%; }
+
+/* several open incidents: pick one */
+.inc-picks { display: flex; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-4); }
+.inc-pick { display: flex; flex-direction: column; gap: var(--space-1); align-items: flex-start; text-align: left; min-width: 220px; flex: 1; max-width: 360px; padding: var(--space-3) var(--space-4); background: var(--surface-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); font: inherit; }
+.inc-pick:hover { border-color: var(--border-strong); }
+.inc-pick[aria-selected="true"] { border-color: var(--c-primary-200); background: var(--color-primary-subtle); }
+.inc-pick .ez-row-title { max-width: 100%; }
+
+/* uptime bars: a new component has no history, today can be under maintenance */
+.inc-bars span.none { background: var(--border-default); opacity: .6; }
+.inc-bars span.info { background: var(--color-info); opacity: 1; }
+
+/* maintenance: component chips */
+.inc-chips { gap: var(--space-1-5); }
+.inc-chip { height: 32px; padding: 0 var(--space-2-5); font-size: var(--text-xs); border-color: var(--border-default); }
+.inc-chip[aria-pressed="true"] { background: var(--color-primary-subtle); border-color: var(--c-primary-200); color: var(--color-primary); }
+[data-theme="dark"] .inc-chip[aria-pressed="true"] { border-color: color-mix(in srgb, var(--c-primary-400) 40%, transparent); }
+
+/* incident settings drawer */
+.inc-set-row { display: flex; align-items: flex-start; gap: var(--space-2); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border-subtle); }
+.inc-spike { display: grid; grid-template-columns: 80px auto 80px auto; gap: var(--space-2); align-items: center; }
+.inc-ailine { display: flex; gap: var(--space-1-5); align-items: flex-start; }
+.inc-ailine svg { flex: none; margin-top: 1px; color: var(--color-primary); }
+.inc-test { margin-top: var(--space-1-5); font-size: var(--text-xs); }
+.inc-menu-note { padding: var(--space-1) var(--space-3) var(--space-2); }
+.inc-prop .inc-mini { width: 160px; }
+
+/* escalation policy editor */
+.inc-esc { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; padding: var(--space-2) 0; border-bottom: 1px solid var(--border-subtle); }
+.inc-esc-how { grid-column: 2 / -1; gap: var(--space-1-5); }
+@media (max-width: 600px) { .inc-spike { grid-template-columns: 70px auto; } }
+
+/* subscribers and the public subscribe form */
+.inc-sub-form { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: var(--space-3); background: var(--surface-sunken); }
+.inc-reopen { margin-top: var(--space-3); }
+.inc-policy-note { margin: var(--space-2) 0 0; }
+.inc-upload { cursor: pointer; }
+.inc-upload:focus-within { box-shadow: var(--shadow-focus); }
+.inc-sel { width: 180px; max-width: 100%; }

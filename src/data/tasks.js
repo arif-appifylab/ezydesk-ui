@@ -5,6 +5,8 @@
 //   assignee: a person's name, or `team:<Team>` for a whole-team task (first to claim gets it).
 //   remind: when to remind the assignee ('Today 15:00', '15 minutes before'…). A reminder is a task with this set.
 //   mode: 'claim' (whole team) | 'rr' (round robin, already given to one person) | undefined.
+//   repeat: a REPEATS rule from home/TaskForm ('Every weekday'…) or undefined. Completing it creates the next one
+//           (home/taskLogic completeTask); repeatOf: the id of the task it repeats.
 //   doneAt: 'YYYY-MM-DDTHH:MM' (demo clock: today is Tue 17 Nov 2026, now 10:40).
 import { useSyncExternalStore } from 'react'
 import { WORK } from '../pages/home/data'
@@ -34,7 +36,7 @@ const NOTES = {
   w2: 'He was charged $40 twice for the Pro upgrade on 14 Nov. Refund the second charge only, then reply on the request.',
   w3: 'Test with a custom field that has a comma in its name. Lena saw the column drop in the Safari export.',
   w10: 'Arif wants the new wording for the refund and payout macros before Friday.',
-  tm1: 'Yuki prefers a call after 14:00 JST. The bank confirmed the payout leaves on Thursday.',
+  tm1: 'Yuki prefers a call after 14:00 JST. Tell her the retry fix is rolling out (incident INC-263).',
 }
 /** Seed tasks get a plausible "created" time: the morning they were done, otherwise this or last morning. */
 function createdOf(t) {
@@ -51,8 +53,10 @@ const seed = [
   { id: 'rm1', bucket: 'today', type: 'comment', title: 'Check if Priya sent her IdP metadata', source: 'Conversation · Priya Mehta · Acme CRM', due: '15:00', remind: 'Today 15:00', est: 10, href: '/inbox/mine?thread=t1', assignee: ME.name, assignedBy: ME.name, priority: 'Normal' },
   { id: 'rm2', bucket: 'upcoming', type: 'request', title: 'Confirm the refund landed for John Carter', source: 'Request #1042 · Acme Pay', due: 'Tomorrow 09:00', remind: 'Tomorrow 09:00', est: 10, href: '/tickets/all-open?id=1042', assignee: ME.name, assignedBy: ME.name, priority: 'Normal' },
   // Team tasks: anyone in the team can claim them.
-  { id: 'tm1', bucket: 'today', type: 'request', title: 'Call Yuki Tanaka about the EUR payout delay', source: 'Request #1036 · Acme Pay', due: '15:00', est: 15, href: '/tickets/all-open?id=1036', assignee: 'team:Support', mode: 'claim', assignedBy: 'Arif Sarkar', priority: 'High' },
+  { id: 'tm1', bucket: 'today', type: 'request', title: 'Call Yuki Tanaka about the webhook 502 errors', source: 'Request #1036 · Acme Pay', due: '15:00', est: 15, href: '/tickets/all-open?id=1036', assignee: 'team:Support', mode: 'claim', assignedBy: 'Arif Sarkar', priority: 'High' },
   { id: 'tm2', bucket: 'upcoming', type: 'task', title: 'Update the "Payout ETA" macro once the bank confirms', source: 'Manual task', due: 'Thu 19 Nov', est: 15, assignee: 'team:Support', mode: 'claim', assignedBy: ME.name, priority: 'Normal' },
+  // Waiting approvals from automations (rule r18 "Refund over $200 → lead approval", run run-9195).
+  { id: 'ap1', bucket: 'today', type: 'task', title: 'Approve refund over $200 for Carlos Mendes', source: 'Automation · Refund over $200 → lead approval', due: '12:00', est: 5, href: '/automations/runs', linkLabel: 'Open run', assignee: 'Arif Sarkar', assignedBy: null, priority: 'High' },
   // Rafi assigned these to other people.
   { id: 'o1', bucket: 'today', type: 'request', title: 'Add the second partner account for Ana Lopez', source: 'Request #1037 · Acme CRM', due: '14:15', est: 15, href: '/tickets/all-open?id=1037', assignee: 'Tanvir Ahmed', assignedBy: ME.name, priority: 'Normal' },
   { id: 'o2', bucket: 'today', type: 'card', title: 'Watch webhook errors for Hoshi overnight', source: 'Card WEB-232 · Web App', due: '22:15', est: 30, href: '/projects/web-app?card=WEB-232', assignee: 'Mina Roy', assignedBy: ME.name, priority: 'High' },
@@ -60,7 +64,7 @@ const seed = [
   { id: 'o4', bucket: 'overdue', type: 'task', title: 'Send the Q4 SLA summary draft', source: 'Manual task', due: 'Mon 16 Nov', est: 20, assignee: 'Tanvir Ahmed', assignedBy: ME.name, priority: 'Low' },
   { id: 'o5', bucket: 'overdue', type: 'shift', title: 'Check the evening backlog after the Acme Pay outage', source: 'Backlog · Acme Pay', due: 'Mon 16 Nov', est: 20, href: '/inbox/backlog', assignee: 'Tanvir Ahmed', assignedBy: ME.name, priority: 'High', done: true, doneAt: '2026-11-16T18:25' },
   // Done in the last days
-  { id: 'd3', bucket: 'today', type: 'shift', title: 'Clear overnight backlog', source: 'Backlog · Acme Pay · 4 chats', due: '09:30', est: 30, href: '/inbox/backlog', assignee: ME.name, assignedBy: null, priority: 'Normal', done: true, doneAt: `${TODAY_KEY}T09:10` },
+  { id: 'd3', bucket: 'today', type: 'shift', title: 'Clear overnight backlog', source: 'Backlog · Acme Pay · 4 chats', due: '09:30', est: 30, href: '/inbox/backlog', assignee: ME.name, assignedBy: null, priority: 'Normal', repeat: 'Every weekday', done: true, doneAt: `${TODAY_KEY}T09:10` },
   { id: 'd1', bucket: 'overdue', type: 'task', title: 'Send Q3 CSAT report to Arif', source: 'Manual task', due: 'Mon 16 Nov', est: 30, assignee: ME.name, assignedBy: ME.name, priority: 'Normal', done: true, doneAt: '2026-11-16T10:40' },
   { id: 'd2', bucket: 'overdue', type: 'shift', title: 'Clear chat backlog before handover', source: 'Backlog · Acme CRM · 6 chats', due: 'Mon 16 Nov', est: 30, assignee: ME.name, assignedBy: null, priority: 'Normal', done: true, doneAt: '2026-11-16T15:55' },
   { id: 'd4', bucket: 'overdue', type: 'request', title: 'Refund duplicate charge for Carter & Co', source: 'Request #1029 · Acme Pay', due: 'Fri 13 Nov', est: 15, assignee: ME.name, assignedBy: null, priority: 'High', done: true, doneAt: '2026-11-13T14:05' },
@@ -99,16 +103,6 @@ export const toggleTask = (id) => { const t = rows.find((x) => x.id === id); if 
 /** Take a whole-team task: it becomes yours. */
 export const claimTask = (id) => patch(id, { assignee: ME.name, mode: undefined, claimedFrom: rows.find((t) => t.id === id)?.assignee })
 export const unclaimTask = (id) => { const t = rows.find((x) => x.id === id); if (t?.claimedFrom) patch(id, { assignee: t.claimedFrom, mode: 'claim', claimedFrom: undefined }) }
-
-// Round robin: the next person in the team (not you), in turn.
-const rr = {}
-export function nextInRotation(team) {
-  const people = TEAM.filter((p) => p.team === team && p.name !== ME.name)
-  if (!people.length) return ME.name
-  const order = [...people].sort((a, b) => (a.status === 'online' ? 0 : 1) - (b.status === 'online' ? 0 : 1))
-  rr[team] = ((rr[team] ?? -1) + 1) % order.length
-  return order[rr[team]].name
-}
 
 const subscribe = (l) => { listeners.add(l); return () => listeners.delete(l) }
 export const useTasks = () => useSyncExternalStore(subscribe, getTasks)

@@ -38,6 +38,8 @@ export const TEAM = [
   { name: 'Leila Noor', role: 'Finance lead', team: 'Finance', shift: 'Morning', status: 'online' },
   { name: 'Joel Martin', role: 'Billing specialist', team: 'Finance', shift: 'Morning', status: 'busy' },
   { name: 'Ines Duarte', role: 'Payouts specialist', team: 'Finance', shift: 'Evening', status: 'away' },
+  { name: 'Jay Das', role: 'Support agent', team: 'Support', shift: 'Evening', status: 'offline' },
+  { name: 'Nadia Islam', role: 'Support agent', team: 'Support', shift: 'Night', status: 'offline' },
 ]
 
 // How a team gets new work (requests, threads, tasks from automations).
@@ -49,7 +51,7 @@ export const methodLabel = (id) => ASSIGN_METHODS.find((m) => m.id === id)?.shor
 
 // Routing teams: who receives requests, threads and tasks. Used by Settings, channels and automations.
 export const ROUTING_TEAMS = [
-  { id: 'support', name: 'Support', desc: 'General questions for Acme CRM.', lead: 'Rafi Hasan', members: ['Rafi Hasan', 'Tanvir Ahmed', 'Mina Roy', 'Omar Faruk'], method: 'round-robin' },
+  { id: 'support', name: 'Support', desc: 'General questions for Acme CRM.', lead: 'Rafi Hasan', members: ['Rafi Hasan', 'Tanvir Ahmed', 'Mina Roy', 'Omar Faruk', 'Jay Das', 'Nadia Islam'], method: 'round-robin' },
   { id: 'payments', name: 'Payments support', desc: 'Acme Pay accounts and payments.', lead: 'Tanvir Ahmed', members: ['Tanvir Ahmed', 'Omar Faruk'], method: 'round-robin' },
   { id: 'store', name: 'Store support', desc: 'Acme Store orders and returns.', lead: 'Rafi Hasan', members: ['Rafi Hasan', 'Mina Roy', 'Omar Faruk'], method: 'round-robin' },
   { id: 'finance', name: 'Finance', desc: 'Billing, invoices, refunds and payouts.', lead: 'Leila Noor', members: ['Leila Noor', 'Joel Martin', 'Ines Duarte'], method: 'whole-team' },
@@ -67,4 +69,7 @@ export const CUSTOMERS = [
   { name: 'Yuki Tanaka', email: 'yuki@hoshi.jp', company: 'Hoshi', country: 'Japan', product: 'Acme Pay', tag: 'vip' },
 ]
 
-export const tagById = (id) => IDENTITY_TAGS.find((t) => t.id === id)
+// Settings › Identity tags owns the live list (data/workspace.js registers it here); the five above are the fallback.
+let tagSource = () => IDENTITY_TAGS
+export const setTagSource = (fn) => { tagSource = fn }
+export const tagById = (id) => tagSource().find((t) => t.id === id) ?? IDENTITY_TAGS.find((t) => t.id === id)

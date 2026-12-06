@@ -32,6 +32,7 @@ export const MODULES = [
     item('inbox', 'Conversations', all('inbox').filter((x) => x.key !== 'inbox/visitors' && x.key !== 'inbox/comments'),
       { tabs: false, to: '/inbox/mine', count: UNREAD.conversations, live: true }),
     item('visitors', 'Live visitors', [pg('inbox', 'visitors')]),
+    item('chat', 'Team chat', all('messages'), { tabs: false, to: '/messages/chat', count: UNREAD.chat }),
     item('comments', 'Social comments', [pg('inbox', 'comments')]),
     item('requests', 'Requests', all('tickets'), { tabs: false }),
   ] },
@@ -46,7 +47,6 @@ export const MODULES = [
     item('bookings', 'Bookings', [pg('calendar', 'bookings'), pg('calendar', 'event-types'), pg('calendar', 'availability'), pg('calendar', 'routing')]),
     item('meetings', 'Meetings', [pg('calendar', 'recordings', 'Recordings and notes')]),
     item('docs', 'Docs', all('docs')),
-    item('chat', 'Team chat', all('messages'), { count: UNREAD.chat }),
   ] },
   { id: 'team', label: 'Team', icon: UsersRound, items: [
     item('people', 'People', [pg('team', 'directory'), pg('team', 'leave'), pg('team', 'onboarding'), pg('team', 'goals')]),
@@ -81,6 +81,9 @@ export const CUSTOMER_VIEWS = [
 ]
 
 export const ALL_MODULES = [...MODULES, SETTINGS]
+
+/** Sidebar items an org can rename in Settings › Section names: [{ id, label, group, icon }]. Names are stored by `id` (data/workspace sectionNamesStore). */
+export const RENAMABLE = MODULES.flatMap((m) => m.items.map((it) => ({ id: it.id, label: it.label, group: m.label, icon: m.icon })))
 
 /**
  * The module, item and page for a route. A route can sit under two items (Messages and triggers is

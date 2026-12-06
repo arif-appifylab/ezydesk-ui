@@ -1,7 +1,9 @@
 // Data for Home › My calendar (time-blocking planner). Tasks come from the shared store in src/data/tasks.js.
 import { useSyncExternalStore } from 'react'
-import { EVENTS as CAL_EVENTS, MONTH_EVENTS, dateOf } from '../calendar/data'
-import { ME } from '../../data/mock'
+import { dateOf } from '../calendar/data'
+import { getAllEvents } from '../../data/calendarStore'
+import { ME, TEAM } from '../../data/mock'
+import { createStore, useStore } from '../settings/toast'
 import { MessageCircle, Ticket, SquareKanban, Contact, ListChecks, AtSign, CalendarClock, PenLine } from 'lucide-react'
 
 export const SOURCES = {
@@ -11,8 +13,8 @@ export const SOURCES = {
   crm: { label: 'CRM follow-up', icon: Contact, open: 'Open contact', to: '/crm/contacts' },
   action: { label: 'Meeting action item', icon: ListChecks, open: 'Open meeting notes', to: '/calendar/recordings' },
   comment: { label: 'Comment', icon: AtSign, open: 'Open comment', to: '/projects/web-app' },
-  shift: { label: 'Shift task', icon: CalendarClock, open: 'Open Team & Shifts', to: '/team/handover' },
-  manual: { label: 'Manual', icon: PenLine, open: 'Open in My Work', to: '/home/my-work' },
+  shift: { label: 'Shift task', icon: CalendarClock, open: 'Open Team and shifts', to: '/team/handover' },
+  manual: { label: 'Manual', icon: PenLine, open: 'Open in My work', to: '/home/my-work' },
 }
 
 const SRC_BY_TYPE = { card: 'card', request: 'request', crm: 'crm', meeting: 'action', comment: 'comment', shift: 'shift', task: 'manual' }
@@ -27,25 +29,36 @@ export const calTask = (t) => {
 // minutes from 00:00
 const h = (hh, mm = 0) => hh * 60 + mm
 
-// Meetings come from the main calendar (Work → Calendar, src/pages/calendar/data.js): the logged-in user's own
-// calendars (EzyDesk, Google, Outlook) plus team events they host or attend. One source, so both calendars match.
-// Events without a place (lunch, focus time, personal) show as breaks. All-day items (leave, shifts) are skipped.
-export const DAILY = []
-
+// Meetings come from the shared calendar store (src/data/calendarStore.js, the same events as Work › Calendar):
+// the logged-in user's own calendars (EzyDesk, Google, Outlook) plus team events they host or attend. A meeting
+// created anywhere (Create › Meeting, a booking, the inbox) shows here too. Components call useEvents() so they
+// re-render when the store changes. Events without a place (lunch, focus time, personal) show as breaks.
 const WHERE = { native: 'EzyDesk meeting', meet: 'Google Meet' }
 const isMine = (e) => ['me', 'google', 'outlook'].includes(e.cal) || e.host === ME.name || (e.with ?? []).includes(ME.name)
 const keyOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-const toMine = (e) => ({
-  id: e.id, title: e.title, start: Math.round(e.start * 60), len: Math.round(e.dur * 60),
-  kind: e.where === 'none' ? 'break' : 'meeting',
-  who: [...(e.host && e.host !== ME.name ? [e.host] : []), ...(e.with ?? []).filter((n) => n !== ME.name && !n.startsWith('+'))],
-  where: [WHERE[e.where], e.cal === 'google' ? 'Google Calendar' : e.cal === 'outlook' ? 'Outlook' : null].filter(Boolean).join(' · '),
-  href: `/calendar/week?event=${e.id}`, join: e.where !== 'none' && !e.done, done: !!e.done,
-})
-
-export const DAY_EVENTS = [...CAL_EVENTS, ...MONTH_EVENTS]
-  .filter((e) => e.kind !== 'allday' && isMine(e))
-  .reduce((m, e) => { const k = keyOf(dateOf(e)); (m[k] ??= []).push(toMine(e)); m[k].sort((a, b) => a.start - b.start); return m }, {})
+const isStaff = (n) => TEAM.some((p) => p.name === n)
+/** Opens the meeting room with this meeting's context (who it is with, its title, the calendar event). */
+export const joinHref = (m) => `/meeting/room?event=${encodeURIComponent(m.id)}${m.contact ? `&with=${encodeURIComponent(m.contact)}` : ''}&title=${encodeURIComponent(m.title)}`
+const toMine = (e) => {
+  const others = [...(e.host && e.host !== ME.name ? [e.host] : []), ...(e.with ?? []).filter((n) => n !== ME.name && !n.startsWith('+'))]
+  return {
+    id: e.id, title: e.title, start: Math.round(e.start * 60), len: Math.round(e.dur * 60),
+    kind: e.where === 'none' ? 'break' : 'meeting',
+    who: others, contact: e.contact ?? others.find((n) => !isStaff(n)) ?? others[0] ?? null,
+    where: [WHERE[e.where], e.cal === 'google' ? 'Google Calendar' : e.cal === 'outlook' ? 'Outlook' : null].filter(Boolean).join(' · '),
+    href: `/calendar/week?event=${e.id}`, join: e.where !== 'none' && !e.done, done: !!e.done,
+  }
+}
+/** All my meetings and breaks, by date key. Pass the list from useEvents() to stay in sync. */
+function byDay(events = getAllEvents()) {
+  return events
+    .filter((e) => e.kind !== 'allday' && isMine(e))
+    .reduce((m, e) => { const k = keyOf(dateOf(e)); (m[k] ??= []).push(toMine(e)); return m }, {})
+}
+/** Meetings and breaks on a date, earliest first. */
+export const eventsOn = (dateKey, events) => (byDay(events)[dateKey] ?? []).sort((a, b) => a.start - b.start)
+/** Date keys that have at least one meeting (mini month dots). */
+export const meetingDays = (events) => new Set(Object.entries(byDay(events)).filter(([, list]) => list.some((e) => e.kind === 'meeting')).map(([k]) => k))
 
 // Dates with overdue items (due date passed, not done)
 export const OVERDUE_DATES = new Set(['2026-11-13', '2026-11-16'])
@@ -66,6 +79,12 @@ export const INITIAL_BLOCKS = [
   { uid: 'b12', task: 'w16', date: '2026-11-20', start: h(14), len: 30 },
 ]
 
+// "Send my task blocks to Google / Outlook" switches (kept while the app is open).
+export const syncStore = createStore({ google: false, outlook: false })
+export const useSync = () => useStore(syncStore)[0]
+/** "Google Calendar and Outlook" for the calendars that get my task blocks, or ''. */
+export const syncedTo = (s = syncStore.get()) => [s.google && 'Google Calendar', s.outlook && 'Outlook'].filter(Boolean).join(' and ')
+
 // Shared block store, so My work › "Add to my calendar" shows up on My calendar.
 let blocks = INITIAL_BLOCKS
 const listeners = new Set()
@@ -81,11 +100,6 @@ export function addBlock({ task, date, start, len }) {
 }
 export const blocksOfTask = (taskId) => blocks.filter((b) => b.task === taskId)
 
-/** Meetings and breaks on a date (weekdays only). */
-export const eventsOn = (dateKey) => {
-  const d = new Date(`${dateKey}T00:00`)
-  return d.getDay() % 6 === 0 ? [] : [...DAILY, ...(DAY_EVENTS[dateKey] ?? [])]
-}
 /** First start (15-min steps, from `after`) where `len` minutes fit between meetings, breaks and blocks. Ends by 19:00. */
 export function nextFreeSlot(dateKey, len, after = h(9)) {
   const busy = [...eventsOn(dateKey), ...blocks.filter((b) => b.date === dateKey)]
@@ -95,10 +109,5 @@ export function nextFreeSlot(dateKey, len, after = h(9)) {
   return Math.ceil(after / 15) * 15
 }
 
-// What the connected Claude proposes for today when you click "Plan my day"
-export const SUGGESTIONS = [
-  { task: 'w2', start: h(10, 45), len: 30, why: 'SLA at risk · due 11:05' },
-  { task: 'w1', start: h(11, 15), len: 15, why: 'Waiting 21h · before your 11:30 call' },
-  { task: 'w9', start: h(14, 45), len: 15, why: 'Overdue since Mon' },
-  { task: 'w3', start: h(14), len: 45, why: 'Due today · blocks release 2.4' },
-]
+// The starting plan on My work › "Focus on these 3" (made at 09:00 this morning). "Plan my day" and Regenerate
+// build new plans with planDay() in plan.js.

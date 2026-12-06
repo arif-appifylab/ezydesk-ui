@@ -5,16 +5,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  Search, Plus, Sparkles, Bell, ChevronRight, ChevronsUpDown, PanelLeftClose, PanelLeftOpen, Menu as MenuIcon, X, ArrowRight,
+  Search, Plus, Sparkles, Bell, BellOff, ChevronRight, ChevronsUpDown, PanelLeftClose, PanelLeftOpen, Menu as MenuIcon, X, ArrowRight, Megaphone, Wrench,
 } from 'lucide-react'
 import { MODULES, SETTINGS, locate } from '../../menu'
 import { findSection } from '../../nav'
 import {
   useChrome, ShellOverlays, NotificationsPanel, CreateMenuItems, WorkspaceMenuItems, ProfileMenuItems, usePresence,
-  Popover, MenuItem, MenuSep, Av, cx, SHIFT, ORG, ME, MOD,
+  Popover, MenuItem, MenuSep, Av, cx, SHIFT, ORG, ME, MOD, onShiftToday,
 } from '../../layout/parts'
-import { TEAM } from '../../data/mock'
+import { DEMO } from '../../data/clock'
+import { useSectionNames } from '../../data/workspace'
 import { useConvUnread } from '../../pages/inbox/unread'
+import { useMyStatus } from './status'
+import { useBanner, dismissBanner } from '../../data/billing'
 import './shell.css'
 
 const SW = 1.8
@@ -41,14 +44,17 @@ let lastItemId = null
 /* ---------- shift ---------- */
 const mins = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m }
 const dur = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`)
+/* The demo clock (data/clock.js): every page shows the same moment, Tue 17 Nov 10:40. */
 function useShift() {
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => { const t = setInterval(() => setNow(new Date()), 30000); return () => clearInterval(t) }, [])
   const start = mins(SHIFT.hours.split('–')[0]); const end = mins(SHIFT.endsAt)
   const change = mins((SHIFT.next.match(/\d\d:\d\d/) || [SHIFT.endsAt])[0])
-  let cur = now.getHours() * 60 + now.getMinutes()
-  if (cur < start || cur >= change) cur = 11 * 60 + 33 // the demo data describes a mid-morning moment
+  const cur = DEMO.minutes
   return { left: dur(end - cur), elapsed: dur(cur - start), pct: (cur - start) / (end - start), toChange: dur(change - cur) }
+}
+/* A sidebar item's name: the org's own (Settings › Section names) or the default. */
+function useItemName() {
+  const names = useSectionNames()
+  return (it) => names[it.id]?.trim() || it.label
 }
 
 /* Small ring that fills as the shift goes on (the "loading" timer in the pill). */
@@ -66,8 +72,8 @@ function ShiftPill() {
   const s = useShift()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
-  const on = TEAM.filter((t) => t.shift === SHIFT.name)
-  const next = TEAM.filter((t) => t.shift === SHIFT.next.split(' ')[0])
+  const on = onShiftToday('M').map((name) => ({ name }))
+  const next = onShiftToday('E').map((name) => ({ name }))
   return (
     <Popover open={open} setOpen={setOpen} align="right" width={300} label="Shift" trigger={
       <button type="button" className="ez-shift-pill" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}
@@ -90,14 +96,14 @@ function ShiftPill() {
           <div className="ez-overline">On now</div>
           <div className="sh-row">
             <span className="vela-avatar-group">{on.slice(0, 5).map((t) => <Av key={t.name} name={t.name} size="xs" />)}</span>
-            <span className="ez-meta sh-grow">{on.slice(0, 2).map((t) => t.name.split(' ')[0]).join(', ')} and others</span>
+            <span className="ez-meta sh-grow">{on.slice(0, 2).map((t) => t.name.split(' ')[0]).join(', ')} and {on.length - 2} more</span>
           </div>
         </div>
         <div className="sh-shiftpop__sec">
           <div className="ez-overline">Next change</div>
           <div className="sh-row">
             <span className="vela-avatar-group">{next.map((t) => <Av key={t.name} name={t.name} size="xs" />)}</span>
-            <span className="ez-meta sh-grow">{SHIFT.next} · in <span className="ez-mono">{s.toChange}</span></span>
+            <span className="ez-meta sh-grow">{next.map((t) => t.name.split(' ')[0]).join(', ')} · {SHIFT.next} · in <span className="ez-mono">{s.toChange}</span></span>
           </div>
         </div>
       </div>
@@ -152,6 +158,7 @@ function UserMenu({ chrome, presence, setPresence, theme, onToggleTheme, compact
 /* ---------- sidebar (open) ---------- */
 function Sidebar({ active, openMods, toggleMod, onNavigate, headAction, user, chrome }) {
   const live = useConvUnread()
+  const nm = useItemName()
   const cnt = (it) => (it.live ? live ?? it.count : it.count)
   return (
     <aside className="ez-sidebar sh-sidebar">
@@ -180,7 +187,7 @@ function Sidebar({ active, openMods, toggleMod, onNavigate, headAction, user, ch
               <div className="ez-subnav" id={`subnav-${m.id}`} hidden={!open}>
                 {m.items.map((it) => (
                   <Link key={it.id} className="ez-subnav__item" to={it.to} onClick={onNavigate} aria-current={active.item.id === it.id ? 'page' : undefined}>
-                    <span className="sh-grow">{it.label}</span>
+                    <span className="sh-grow">{nm(it)}</span>
                     {cnt(it) > 0 && <span className="ez-nav-item__count" aria-label={`${cnt(it)} unread`}>{cnt(it)}</span>}
                   </Link>
                 ))}
@@ -203,6 +210,7 @@ function Sidebar({ active, openMods, toggleMod, onNavigate, headAction, user, ch
 function Rail({ active, onExpand, user, chrome }) {
   const [fly, setFly] = useState(null) // { id, sticky }
   const live = useConvUnread()
+  const nm = useItemName()
   const cnt = (it) => (it.live ? live ?? it.count : it.count)
   const timer = useRef(0)
   const ref = useRef(null)
@@ -259,7 +267,7 @@ function Rail({ active, onExpand, user, chrome }) {
                   <div className="ez-flyout__title">{m.label}</div>
                   {m.items.map((it) => (
                     <Link key={it.id} className="ez-menu__item" to={it.to} aria-current={active.item.id === it.id ? 'page' : undefined} onClick={close}>
-                      <span className="sh-grow">{it.label}</span>
+                      <span className="sh-grow">{nm(it)}</span>
                       {cnt(it) > 0 && <span className="ez-nav-item__count" aria-label={`${cnt(it)} unread`}>{cnt(it)}</span>}
                     </Link>
                   ))}
@@ -283,8 +291,9 @@ function Rail({ active, onExpand, user, chrome }) {
 /* ---------- topbar pieces ---------- */
 function Breadcrumb({ active }) {
   const { module: m, item, page } = active
+  const nm = useItemName()
   const crumbs = [{ label: m.label, to: m.link ? m.to : m.items[0].to }]
-  if (item.label !== m.label) crumbs.push({ label: item.label, to: item.to })
+  if (item.label !== m.label) crumbs.push({ label: nm(item), to: item.to })
   if (page && page.label !== item.label) crumbs.push({ label: page.label, to: page.to })
   return (
     <nav className="sh-crumb" aria-label="Breadcrumb">
@@ -303,6 +312,29 @@ function Breadcrumb({ active }) {
   )
 }
 
+/* One platform message from EzyDesk at a time (maintenance first, then the live announcement), under the top bar. */
+function PlatformBanner() {
+  const b = useBanner()
+  const navigate = useNavigate()
+  if (!b) return null
+  const Ic = b.kind === 'maintenance' ? Wrench : Megaphone
+  const external = /^https?:/.test(b.cta?.url ?? '')
+  return (
+    <div className="sh-banner" role="region" aria-label="Message from EzyDesk">
+      <Ic strokeWidth={SW} size={16} aria-hidden="true" className="sh-banner__icon" />
+      <span className="sh-banner__text">{b.text}</span>
+      {b.cta && (external
+        ? <a className="sh-banner__cta" href={b.cta.url} target="_blank" rel="noreferrer">{b.cta.label}</a>
+        : <button type="button" className="sh-banner__cta" onClick={() => navigate(b.cta.url)}>{b.cta.label}</button>)}
+      {b.dismiss !== 'sticky' && (
+        <button type="button" className="vela-iconbtn vela-iconbtn--sm sh-banner__close" aria-label="Dismiss" title="Dismiss" onClick={() => dismissBanner(b.id)}>
+          <X strokeWidth={SW} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  )
+}
+
 function CreateButton({ chrome }) {
   const [open, setOpen] = useState(false)
   return (
@@ -318,14 +350,16 @@ function CreateButton({ chrome }) {
 
 function Notifications({ chrome }) {
   const [open, setOpen] = useState(false)
+  const paused = useMyStatus().pause
+  const Icon = paused ? BellOff : Bell
   return (
     <Popover open={open} setOpen={setOpen} align="right" className="sh-notif-pop" role="dialog" label="Notifications" trigger={
       <button type="button" className="vela-iconbtn sh-bell" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}
-        aria-label={chrome.unread ? `Notifications, ${chrome.unread} unread` : 'Notifications'} title="Notifications">
-        <Bell strokeWidth={SW} aria-hidden="true" />{chrome.unread > 0 && <span className="ez-unread-dot sh-bell__dot" aria-hidden="true" />}
+        aria-label={`${paused ? 'Notifications paused' : 'Notifications'}${chrome.unread ? `, ${chrome.unread} unread` : ''}`} title={paused ? 'Notifications paused' : 'Notifications'}>
+        <Icon strokeWidth={SW} aria-hidden="true" />{chrome.unread > 0 && !paused && <span className="ez-unread-dot sh-bell__dot" aria-hidden="true" />}
       </button>
     }>
-      <NotificationsPanel notifs={chrome.notifs} setNotifs={chrome.setNotifs} onDone={() => setOpen(false)} />
+      <NotificationsPanel onDone={() => setOpen(false)} onPrefs={() => chrome.openDialog('prefs')} />
     </Popover>
   )
 }
@@ -377,7 +411,7 @@ export default function Shell({ section, page, theme, onToggleTheme, children })
   const activeKey = `${section.id}/${page}`
   const active = locate(section.id, page, lastItemId)
   useEffect(() => { lastItemId = active.item.id })
-  const chrome = useChrome({ where: active.page ? [active.item.label, active.page.label].filter((x, i, a) => a.indexOf(x) === i).join(' › ') : section.label })
+  const chrome = useChrome({ where: active.page ? [active.item.label, active.page.label].filter((x, i, a) => a.indexOf(x) === i).join(' › ') : section.label, theme, onToggleTheme })
   const { presence, setPresence } = usePresence()
 
   const mobile = useMedia('(max-width: 899px)')
@@ -440,6 +474,8 @@ export default function Shell({ section, page, theme, onToggleTheme, children })
             <ShiftPill />
           </div>
         </header>
+
+        <PlatformBanner />
 
         <div className={cx('sh-stage', flush && 'sh-stage--flush')} id="main" tabIndex={-1}>
           {flush ? (<>

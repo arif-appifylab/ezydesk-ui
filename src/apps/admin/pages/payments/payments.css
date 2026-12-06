@@ -1,9 +1,4 @@
 /* Super admin · payments */
-.adm-payments-org { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.adm-payments-org > span:last-child { display: flex; flex-direction: column; min-width: 0; }
-.adm-payments-logo { width: 24px; height: 24px; border-radius: var(--radius-sm); background: var(--surface-sunken); color: var(--text-muted); display: grid; place-items: center; font-size: 10px; font-weight: var(--weight-semibold); flex: none; }
-.adm-payments-toast { position: fixed; left: var(--space-6); bottom: var(--space-6); z-index: var(--z-toast); background: var(--surface-inverse); color: var(--text-on-inverse); padding: var(--space-2-5) var(--space-4); border-radius: var(--radius-md); font-size: var(--text-sm); box-shadow: var(--shadow-lg); display: flex; align-items: center; gap: var(--space-2); max-width: calc(100vw - 32px); }
-.adm-payments-toast svg { width: 15px; height: 15px; }
 .adm-payments-banner { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-2-5) var(--space-4); border-radius: var(--radius-lg); margin-bottom: var(--space-4); font-size: var(--text-sm); background: var(--color-warning-subtle); color: var(--c-warning-700); flex-wrap: wrap; }
 .adm-payments-banner svg { width: 16px; height: 16px; flex: none; }
 .adm-payments-banner b { color: inherit; }
@@ -15,7 +10,7 @@
 .adm-payments-toolbar .select { width: auto; }
 .adm-payments-section { margin-bottom: var(--space-4); }
 .adm-payments-gw { display: flex; align-items: center; gap: var(--space-2-5); min-width: 0; }
-.adm-payments-gwlogo { width: 30px; height: 30px; border-radius: var(--radius-md); display: grid; place-items: center; font-size: var(--text-2xs); font-weight: var(--weight-bold); color: var(--color-on-primary); flex: none; }
+.adm-payments-gwlogo { width: 30px; height: 30px; border-radius: var(--radius-md); display: grid; place-items: center; font-size: var(--text-2xs); font-weight: var(--weight-bold); flex: none; }
 .adm-payments-note { padding: var(--space-2-5) var(--space-3); border-radius: var(--radius-md); background: var(--surface-sunken); border: 1px solid var(--border-subtle); font-size: var(--text-xs); color: var(--text-muted); }
 .adm-payments-timeline { display: flex; flex-direction: column; gap: var(--space-2-5); }
 .adm-payments-timeline > div { border-left: 2px solid var(--border-subtle); padding: 1px 0 1px var(--space-2-5); font-size: var(--text-sm); }
@@ -25,4 +20,15 @@
 .adm-payments-funnel b { text-align: right; font-weight: var(--weight-semibold); }
 .adm-payments-onoff { display: flex; align-items: center; gap: var(--space-2); }
 @media (max-width: 760px) { .adm-payments-kv { grid-template-columns: 1fr; } }
-.adm-payments-layer { position: relative; z-index: 95; }
+.adm-payments-banner.info { background: var(--color-info-subtle); color: var(--color-info); }
+.adm-payments-banner.flat { margin-bottom: 0; }
+.adm-payments-gwtext { display: flex; flex-direction: column; min-width: 0; }
+.adm-payments-beta { margin-left: var(--space-1-5); }
+.adm-payments-drawer { gap: var(--space-4); }
+.adm-payments-h { margin-bottom: var(--space-2); }
+.adm-payments-note b { color: var(--text-strong); }
+.adm-payments-amount { font-size: var(--text-lg); font-weight: var(--weight-semibold); }
+.adm-payments-foot { padding: var(--space-2-5) var(--space-4); border-top: 1px solid var(--border-subtle); }
+.adm-payments-funnel-note { margin-top: var(--space-3); }
+.adm-payments-filters { margin-bottom: var(--space-3); }
+.adm-payments-rowact, .adm-payments-onoff { justify-content: flex-end; }

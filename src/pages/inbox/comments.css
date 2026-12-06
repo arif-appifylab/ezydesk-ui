@@ -1,0 +1,55 @@
+/* ---------- Social comments: additions on top of inbox.css (list, thread and composer classes come from there). ---------- */
+
+/* list: selection checkbox beside a row, filters, bulk bar */
+.cmt-row--select { display: flex; align-items: flex-start; }
+.cmt-row--select .inbox-row.ez-conv { flex: 1; width: auto; min-width: 0; margin-left: 0; }
+.cmt-row-check { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px; margin: var(--space-3) 0 0 var(--space-2); cursor: pointer; }
+.cmt-row-kind { flex: none; white-space: nowrap; }
+.cmt-check { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; font-size: var(--text-sm); color: var(--text-body); cursor: pointer; }
+.cmt-filter { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-2); }
+.cmt-ftag { max-width: 100%; min-width: 0; }
+.cmt-ftag { overflow: hidden; white-space: nowrap; }
+.cmt-bulk { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-sm); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-page); }
+
+/* comment header */
+.cmt-head-title { gap: var(--space-2); flex-wrap: wrap; }
+.cmt-labels { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1-5); margin-top: var(--space-1-5); }
+.cmt-labels .vela-tag { height: 24px; }
+.cmt-author { text-align: left; border-radius: var(--radius-sm); }
+.cmt-author:hover { color: var(--text-link); }
+
+/* reply box: the saved replies popup opens above it; below it when replying in place in the post view */
+.cmt-replybox { position: relative; }
+.cmt-replybox .inbox-slash { left: 0; right: 0; bottom: calc(100% + var(--space-1)); }
+.cmt-replybox--inline { margin: var(--space-2) 0 0 36px; }
+.cmt-replybox--inline .inbox-slash { bottom: auto; top: calc(100% + var(--space-1)); }
+.cmt-replybox--inline .ez-composer { box-shadow: var(--shadow-sm); }
+
+/* post view */
+.cmt-post-foot { margin-top: var(--space-2); gap: var(--space-2); flex-wrap: wrap; }
+.cmt-post-item { display: flex; flex-direction: column; padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); }
+.cmt-post-tags { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1-5); margin: 0 0 var(--space-2) 36px; }
+.cmt-post-actions { display: flex; align-items: center; gap: 2px; margin: var(--space-1) 0 0 28px; }
+
+/* author panel */
+.cmt-facts { margin-top: var(--space-4); }
+.cmt-sec-title { margin: 0; padding: 0 var(--space-1-5); }
+.cmt-stack { display: flex; flex-direction: column; gap: var(--space-2); }
+.cmt-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; color: var(--text-strong); }
+.cmt-past-link { color: inherit; text-decoration: none; }
+.cmt-past-link:hover { text-decoration: none; }
+.ez-note.cmt-author-note { align-self: stretch; width: 100%; gap: var(--space-1-5); }
+
+/* moderation rules */
+.cmt-rules { display: flex; flex-direction: column; gap: var(--space-2-5); margin-top: var(--space-4); }
+.cmt-rule { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-3) var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-card); }
+.cmt-rule--edit { flex-direction: column; align-items: stretch; gap: var(--space-3); background: var(--surface-page); }
+.cmt-rule-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); align-items: start; }
+
+@media (max-width: 760px) {
+  .cmt-rule-grid { grid-template-columns: 1fr; }
+  .cmt-replybox--inline, .cmt-post-tags, .cmt-post-actions { margin-left: 0; }
+}
+
+/* line under the author or page name: product, network, state */
+.inbox-conv-sub { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-top: 2px; min-width: 0; }

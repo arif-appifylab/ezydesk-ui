@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import './reports.css'
 import Overview from './Overview'
 import Chat from './Chat'
@@ -17,6 +17,8 @@ const PAGES = {
 
 export default function Page({ page, section }) {
   const navigate = useNavigate()
+  const { search } = useLocation()
   const View = PAGES[page] ?? Overview
-  return <View go={(slug) => navigate(`/${section.id}/${slug}`)} />
+  // Links between reports keep the filters (they live in the query string).
+  return <View go={(slug) => navigate(`/${section.id}/${slug}${search}`)} />
 }

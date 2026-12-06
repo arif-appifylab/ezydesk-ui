@@ -2,7 +2,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, CircleCheck, RotateCcw, Mail, MailOpen, Ban, SlidersHorizontal, UserX } from 'lucide-react'
 import { Avatar, Button, Field, Input, Menu, MenuItem, MenuLabel, MenuSep, Modal, Select, Switch, Textarea, cx } from '../../components/ui'
-import { CUSTOMERS, PRODUCTS, TEAM } from '../../data/mock'
+import { CUSTOMERS, PRODUCTS, TEAM, ME as ME_USER } from '../../data/mock'
+import { presenceStore } from '../../data/workspace'
+import { useMyStatus } from '../../designs/d4/status'
+import { useStore as useAppStore } from '../settings/toast'
+
+const ME_NAME = ME_USER.name
 import { SHIFTS_TODAY } from '../team/data'
 import { CHANNELS, MAILBOX } from './threadChannels'
 
@@ -154,12 +159,14 @@ export function Operators({ threads, current, onShow, onTransfer }) {
     return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', key) }
   }, [open])
 
+  const [myStatus] = useAppStore(presenceStore) // my status from the profile menu
+  const myReason = useMyStatus().reason
   const shift = SHIFTS_TODAY.find((s) => s.state === 'active')
   const ops = shift.members.map((m) => {
     const p = TEAM.find((x) => x.name === m.name)
     return {
       name: m.name,
-      status: !m.clock ? 'offline' : p?.status === 'online' ? 'online' : 'away',
+      status: m.name === ME_NAME ? (myStatus === 'online' ? 'online' : 'away') : !m.clock ? 'offline' : p?.status === 'online' ? 'online' : 'away',
       chats: threads.filter((t) => (t.status === 'open' || t.status === 'pending') && t.assignee === m.name).length,
     }
   })
@@ -176,7 +183,7 @@ export function Operators({ threads, current, onShow, onTransfer }) {
                 <Avatar name={o.name} size={32} presence={o.status} />
                 <span className="inbox-op-text">
                   <span className="ez-row-title truncate">{o.name === ME ? `${o.name} (you)` : o.name}</span>
-                  <span className="ez-meta">{STATUS_LABEL[o.status]} · <span className="ez-mono">{o.chats}</span> open</span>
+                  <span className="ez-meta">{STATUS_LABEL[o.status]}{o.name === ME_NAME && o.status !== 'online' && myReason ? ` · ${myReason}` : ''} · <span className="ez-mono">{o.chats}</span> open</span>
                 </span>
               </button>
               {current && current.assignee !== o.name && o.status !== 'offline' && (

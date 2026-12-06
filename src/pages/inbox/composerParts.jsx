@@ -7,11 +7,11 @@ import {
 } from 'lucide-react'
 import { Avatar, Button, Checkbox, Field, Input, Modal, Select, Textarea, cx } from '../../components/ui'
 import { PRODUCTS } from '../../data/mock'
-import { KB_LIBRARY } from './data'
+import { useArticles, inboxArticles } from '../../data/articles'
 import { ProductTag, firstName } from './bits'
 import { NOW_LOCAL } from './headerParts'
 import { TaskFields, emptyTask, saveTask } from '../home/TaskForm'
-import { LINKABLES } from '../home/linkables'
+import { linkables } from '../home/linkables'
 
 const SW = 1.8
 
@@ -159,7 +159,8 @@ export function ListPopup({ label, items, active, onPick, empty }) {
 export function KbPickerModal({ open, onClose, t, onSend }) {
   const [q, setQ] = useState('')
   const [product, setProduct] = useState(PRODUCTS.find((p) => p.id === t.product)?.name ?? 'All products')
-  const list = KB_LIBRARY.filter((a) => (product === 'All products' || PRODUCTS.find((p) => p.id === a.product)?.name === product) && (a.title + a.body).toLowerCase().includes(q.toLowerCase()))
+  const library = inboxArticles(useArticles()) // the help center's published articles
+  const list = library.filter((a) => (product === 'All products' || PRODUCTS.find((p) => p.id === a.product)?.name === product) && (a.title + a.body).toLowerCase().includes(q.toLowerCase()))
   const [id, setId] = useState(null)
   const cur = list.find((a) => a.id === id) ?? list[0]
   return (
@@ -326,7 +327,7 @@ export function EditMessageModal({ open, onClose, m, onSave }) {
 
 /* ---------- the real task form, linked to the conversation ---------- */
 export function TaskModal({ open, onClose, t, title, onSaved }) {
-  const [form, setForm] = useState(() => ({ ...emptyTask(title), link: LINKABLES.find((l) => l.key === `t${t.id}`) ?? null }))
+  const [form, setForm] = useState(() => ({ ...emptyTask(title), link: linkables().find((l) => l.key === `t${t.id}`) ?? null }))
   return (
     <Modal open={open} onClose={onClose} title="Add task" width={560}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!form.title.trim()} onClick={() => onSaved(saveTask(form))}>Add task</Button></>}>

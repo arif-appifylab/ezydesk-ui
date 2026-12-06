@@ -7,9 +7,11 @@ import { Channels } from './channels'
 import { Messaging } from './messaging'
 import { Members, Security } from './access'
 import { Imports, Api, Audit } from './data'
+import { Billing } from './billing'
 
 const PAGES = {
   general: General,
+  billing: Billing,
   branding: Branding,
   'section-names': SectionNames,
   products: Products,

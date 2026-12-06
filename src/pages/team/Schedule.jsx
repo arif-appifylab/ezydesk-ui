@@ -1,107 +1,180 @@
-import { useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Sparkles, LayoutTemplate, Send, Copy, CalendarX } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight, Sparkles, LayoutTemplate, Send, Copy, CalendarX, X, Settings, Save, Hand } from 'lucide-react'
 import {
-  PageHeader, Panel, Button, Chip, Avatar, Segmented, Drawer, Modal, Field, Textarea, Checkbox,
-  Menu, MenuItem, MenuLabel, Empty, Alert,
+  PageHeader, Panel, Button, Chip, Avatar, Drawer, Modal, Field, Textarea, Checkbox, Select, Input,
+  Menu, MenuItem, MenuLabel, MenuSep, Empty, Alert,
 } from '../../components/ui'
-import { useNavigate } from 'react-router-dom'
-import { WEEK, SHIFT_TYPES, PEOPLE, COVERAGE_MIN, cellFlags, scheduleNow } from './data'
-import { useToast } from '../projects/toast'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { toast, toastUndo, useStore } from '../settings/toast'
+import { useShifts } from '../../data/workspace'
+import { PEOPLE, COVERAGE_MIN, shiftTypes, weekStart, addDays, isoOf, dayLabel } from './data'
+import {
+  scheduleStore, weekState, setWeek, gridFor, cellFlags, useLeave, useSwaps, useOffers, postOffer, withdrawOffer,
+  useRotaTemplates, saveRotaTemplate, applyRotaTemplate, moveShift, planWeek,
+} from './store'
+import { AiSource, AiOut, useRunAi } from './ai'
 
-const WEEK_LABEL = (o) => {
-  const starts = ['2–8 Nov', '9–15 Nov', '16–22 Nov', '23–29 Nov', '30 Nov – 6 Dec']
-  return `${starts[o + 2] ?? 'Week'} 2026`
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+/** "16–22 Nov 2026", "30 Nov – 6 Dec 2026" */
+const weekLabel = (o) => {
+  const a = weekStart(o), b = addDays(a, 6)
+  return a.getMonth() === b.getMonth() ? `${a.getDate()}–${b.getDate()} ${MON[b.getMonth()]} ${b.getFullYear()}` : `${a.getDate()} ${MON[a.getMonth()]} – ${b.getDate()} ${MON[b.getMonth()]} ${b.getFullYear()}`
 }
+const TEAMS = ['All teams', ...new Set(PEOPLE.map((p) => p.team))]
+const AI_OPTIONS = [
+  ['workload', 'Workload-aware', 'People with fewer open tasks go first'],
+  ['demand', 'Demand-based', 'People needed from chat volume, last 4 weeks'],
+  ['fair', 'Fair rotation', 'Spreads nights and weekends evenly'],
+  ['respect', 'Respect leave', 'Approved and pending leave requests'],
+]
+const AI_DEFAULT = { prompt: "Cover Saturday night. Keep rotation fair and don't give anyone more than 5 shifts.", workload: true, demand: true, fair: true, respect: true }
+const DRAG = 'application/x-ezy-shift'
 
-function Block({ id }) {
-  const t = SHIFT_TYPES[id]
+// A shift block. On the grid it can be dragged to another cell (mouse); the cell drawer does the same by keyboard or touch.
+function Block({ t, drag }) {
+  if (!t) return null
   return (
-    <div className={`team-blk ${t.tone}`}>
-      <b>{t.name}</b><span>{id === 'O' ? '24h' : t.hours}</span>
+    <div className={`team-blk ${t.tone} ${drag ? 'team-blk--drag' : ''}`} draggable={!!drag}
+      onDragStart={drag ? (e) => { e.stopPropagation(); e.dataTransfer.setData(DRAG, JSON.stringify(drag)); e.dataTransfer.effectAllowed = 'move' } : undefined}>
+      <b>{t.name}</b><span>{t.hours}</span>
     </div>
   )
 }
 
 export default function Schedule() {
-  const [grid, setGrid] = useState(scheduleNow)
-  const [CELL_FLAGS] = useState(cellFlags)
-  const [toast, show] = useToast()
+  const [sched] = useStore(scheduleStore)
+  const leave = useLeave()
+  const swaps = useSwaps()
+  const offers = useOffers()
+  const templates = useRotaTemplates()
+  const types = shiftTypes(useShifts())
   const navigate = useNavigate()
-  const [team, setTeam] = useState('All')
+  const [params, setParams] = useSearchParams()
+  const [team, setTeam] = useState('All teams')
   const [offset, setOffset] = useState(0)
-  const [copied, setCopied] = useState(false)
-  const [changes, setChanges] = useState(0)
-  const [published, setPublished] = useState(true)
   const [edit, setEdit] = useState(null) // { name, day, shifts }
-  const [ai, setAi] = useState(false)
-  const [aiNote, setAiNote] = useState(null)
+  const [ai, setAi] = useState(null) // { prompt, workload, demand, fair, respect, result? }
+  const [runAi, aiOut, clearAiOut] = useRunAi('Internal agents')
+  const [saveTpl, setSaveTpl] = useState(null) // template name being typed
+  const [over, setOver] = useState(null) // cell key under a dragged shift
+  // ?member=<name> (from a Directory profile): show only that person.
+  const member = PEOPLE.some((p) => p.name === params.get('member')) ? params.get('member') : null
+  useEffect(() => { if (member) setTeam('All teams') }, [member])
 
-  const rows = PEOPLE.filter((p) => team === 'All' || p.team === team)
-  const coverage = useMemo(() => ['M', 'E', 'N'].map((s) => ({
-    s, days: WEEK.map((d) => ({ n: Object.entries(grid).filter(([name, r]) => r[d.id].includes(s) && !CELL_FLAGS[`${name}-${d.id}`]?.leave).length, min: COVERAGE_MIN[s][d.id] })),
-  })), [grid, CELL_FLAGS])
+  const week = weekState(sched, offset)
+  const { changes, published } = week
+  const grid = useMemo(() => gridFor(offset, swaps, sched, offers), [offset, swaps, sched, offers])
+  const flags = useMemo(() => cellFlags(offset, leave, swaps, offers), [offset, leave, swaps, offers])
+  const weekIso = (d) => isoOf(addDays(weekStart(offset), d))
+  const openShifts = offers.filter((o) => o.kind === 'open' && ['open', 'claimed'].includes(o.status) && days0(offset).includes(o.date))
+  const days = DOW.map((short, i) => ({ id: i, short, date: addDays(weekStart(offset), i).getDate(), month: MON[addDays(weekStart(offset), i).getMonth()] }))
+  const rows = PEOPLE.filter((p) => (member ? p.name === member : team === 'All teams' || p.team === team))
+  const coverage = useMemo(() => ['M', 'E', 'N'].filter((s) => types[s]).map((s) => ({
+    s, days: days.map((d) => ({ n: Object.entries(grid).filter(([name, r]) => r[d.id].includes(s) && !flags[`${name}-${d.id}`]?.leave).length, min: COVERAGE_MIN[s][d.id] })),
+  })), [grid, flags]) // eslint-disable-line react-hooks/exhaustive-deps
   const gaps = coverage.flatMap((c) => c.days.filter((d) => d.n < d.min)).length
 
   const save = () => {
-    setGrid((g) => ({ ...g, [edit.name]: g[edit.name].map((c, i) => (i === edit.day ? edit.shifts : c)) }))
-    setChanges((c) => c + 1); setPublished(false); setEdit(null)
+    setWeek(offset, (w) => ({ edits: { ...w.edits, [`${edit.name}-${edit.day}`]: edit.shifts }, changes: w.changes + 1, published: false }))
+    setEdit(null)
   }
+  // Plan with AI: one credit drafts the whole week from the prompt and the options; nothing changes until "Add to draft".
+  const draftAi = () => runAi(() => setAi((a) => ({ ...a, result: planWeek(offset, a) })))
   const applyAi = () => {
-    setGrid((g) => ({ ...g, 'Nadia Islam': g['Nadia Islam'].map((c, i) => (i === 5 ? ['N'] : i === 4 ? [] : c)) }))
-    setChanges((c) => c + 2); setPublished(false); setAi(false)
-    setAiNote('Moved Nadia Islam from Fri Night to Sat Night to close the Saturday gap. Mina Roy still covers Fri Night.')
+    const { edits, lines } = ai.result
+    const before = weekState(scheduleStore.get(), offset)
+    const n = Object.keys(edits).length
+    setWeek(offset, (w) => ({ edits: { ...w.edits, ...edits }, changes: w.changes + n, published: false, copied: true }))
+    scheduleStore.set((s) => ({ ...s, aiNote: { offset, text: `AI draft for ${weekLabel(offset)}: ${lines.slice(0, 3).join('. ')}${lines.length > 3 ? `, and ${lines.length - 3} more` : ''}.` } }))
+    setAi(null)
+    toastUndo(`${n} change${n === 1 ? '' : 's'} added to the draft. Review, then publish.`, () => { setWeek(offset, before); scheduleStore.set((s) => ({ ...s, aiNote: null })) })
+  }
+  const openAi = () => { clearAiOut(); setAi({ ...AI_DEFAULT }) }
+  const drop = (e, to) => {
+    e.preventDefault(); setOver(null)
+    const raw = e.dataTransfer.getData(DRAG)
+    if (!raw || readOnly) return
+    const from = JSON.parse(raw)
+    if (moveShift(offset, from, to, from.code)) toast(`${types[from.code]?.name ?? 'Shift'} moved to ${to.name.split(' ')[0]}, ${days[to.day].short} ${days[to.day].date}. Saved to draft.`)
+  }
+  const postOpen = (c, d) => {
+    const o = postOffer({ kind: 'open', date: weekIso(d), shift: c, reason: 'Coverage gap.' })
+    toastUndo(`Open shift posted: ${types[c].name}, ${dayLabel(o.date)}. Qualified teammates can take it in Shift swaps.`, () => withdrawOffer(o.id))
+  }
+  const publish = () => {
+    const before = week
+    setWeek(offset, { changes: 0, published: true })
+    toastUndo(`Schedule for ${weekLabel(offset)} published. Members with changed shifts are asked to confirm.`, () => setWeek(offset, before))
+  }
+  const copyWeek = (o, label) => {
+    setWeek(o, (w) => ({ copied: true, published: false, changes: Math.max(1, w.changes) }))
+    setOffset(o)
+    toastUndo(label, () => setWeek(o, { copied: false, published: false, changes: 0, edits: {} }))
+  }
+  const target = offset <= 0 ? 1 : offset
+  const applyTemplate = (t) => {
+    const before = weekState(scheduleStore.get(), target)
+    const n = applyRotaTemplate(target, t)
+    setOffset(target)
+    toastUndo(`"${t.name}" applied to ${weekLabel(target)} as a draft · ${n} cell${n === 1 ? '' : 's'} changed`, () => setWeek(target, before))
+  }
+  const saveTemplate = () => {
+    const t = saveRotaTemplate(saveTpl, grid)
+    setSaveTpl(null)
+    toast(`Saved "${t.name}". Apply it to any coming week from Apply template.`)
   }
   const toggle = (id) => setEdit((e) => ({ ...e, shifts: e.shifts.includes(id) ? e.shifts.filter((x) => x !== id) : [...e.shifts, id] }))
 
-  const empty = offset > 0 && !copied
+  const empty = offset > 0 && !week.copied
   const readOnly = offset < 0
-  const flag = edit && CELL_FLAGS[`${edit.name}-${edit.day}`]
+  const flag = edit && flags[`${edit.name}-${edit.day}`]
+  const aiNote = sched.aiNote?.offset === offset ? sched.aiNote.text : null
 
   return (
     <div>
       <PageHeader title="Schedule" subtitle="Weekly shifts for Acme Inc. · times in GMT+6 (your timezone)"
         actions={<>
-          <Menu align="right" width={240} trigger={<Button size="sm" icon={LayoutTemplate}>Templates</Button>}>
-            <MenuLabel>Apply template</MenuLabel>
-            {['Support 3-shift week', 'Engineering + on-call rotation', 'Holiday skeleton crew'].map((t) => (
-              <MenuItem key={t} onClick={() => { if (offset < 0) { show('Past weeks are read only'); return } setOffset(1); setCopied(true); show(`"${t}" applied to 23–29 Nov as a draft`) }}>{t}</MenuItem>
-            ))}
-            <MenuLabel>Rotation</MenuLabel>
-            <MenuItem onClick={() => show('Rotation saved: Morning and Night swap every 2 weeks from 30 Nov. Members are asked to confirm.')}>2 weeks Morning → 2 weeks Night</MenuItem>
+          <Menu align="right" width={240} trigger={<Button size="sm" icon={LayoutTemplate}>Apply template</Button>}>
+            <MenuLabel>Apply to {weekLabel(target)}</MenuLabel>
+            {templates.map((t) => <MenuItem key={t.id} onClick={() => applyTemplate(t)}>{t.name}</MenuItem>)}
+            {!empty && <><MenuSep /><MenuItem icon={Save} onClick={() => setSaveTpl(`Week of ${weekLabel(offset).split(' ').slice(0, 2).join(' ')}`)}>Save this week as a template</MenuItem></>}
           </Menu>
-          <Button size="sm" icon={Sparkles} onClick={() => setAi(true)}>Plan with AI</Button>
-          <Button size="sm" variant="primary" icon={Send} disabled={published || readOnly}
-            onClick={() => { setPublished(true); setChanges(0); show('Schedule published. Members with changed shifts are asked to confirm.') }}>{published ? 'Published' : `Publish ${changes} change${changes === 1 ? '' : 's'}`}</Button>
+          <Button size="sm" icon={Sparkles} disabled={readOnly} onClick={openAi}>Plan with AI</Button>
+          <Button size="sm" variant="primary" icon={Send} disabled={published || readOnly || empty} onClick={publish}>
+            {published ? 'Published' : `Publish ${changes} change${changes === 1 ? '' : 's'}`}</Button>
         </>} />
 
       <div className="row wrap between team-toolbar">
         <div className="row team-weeknav">
-          <Button size="sm" iconOnly icon={ChevronLeft} aria-label="Previous week" onClick={() => setOffset((o) => Math.max(-2, o - 1))} />
-          <b className="ez-mono">{WEEK_LABEL(offset)}</b>
-          <Button size="sm" iconOnly icon={ChevronRight} aria-label="Next week" onClick={() => setOffset((o) => Math.min(2, o + 1))} />
-          {offset !== 0 && <Button variant="ghost" size="sm" onClick={() => setOffset(0)}>This week</Button>}
+          <Button size="sm" iconOnly icon={ChevronLeft} aria-label="Previous week" disabled={offset <= -2} onClick={() => setOffset((o) => Math.max(-2, o - 1))} />
+          <b className="ez-mono">{weekLabel(offset)}</b>
+          <Button size="sm" iconOnly icon={ChevronRight} aria-label="Next week" disabled={offset >= 4} onClick={() => setOffset((o) => Math.min(4, o + 1))} />
+          {offset !== 0 && <Button variant="ghost" size="sm" onClick={() => setOffset(0)}>Show this week</Button>}
         </div>
         <div className="row wrap">
-          {offset === 0 && (published
-            ? <span className="ez-meta">Published · <span className="ez-mono">8/10</span> confirmed</span>
+          {!empty && !readOnly && (published
+            ? <span className="ez-meta">Published{offset === 0 && <> · <span className="ez-mono">11/13</span> confirmed</>}</span>
             : <Chip tone="warn">Draft · {changes} unpublished</Chip>)}
-          {offset === 0 && gaps > 0 && <Chip tone="bad">{gaps} coverage gap{gaps > 1 ? 's' : ''}</Chip>}
+          {!empty && !readOnly && gaps > 0 && <Chip tone="bad">{gaps} coverage gap{gaps > 1 ? 's' : ''}</Chip>}
           {readOnly && <span className="ez-meta">Past week · read only</span>}
-          <Segmented size="sm" items={['All', 'Support', 'Engineering', 'Sales', 'Finance', 'Management']} value={team} onChange={setTeam} />
+          {member
+            ? <span className="vela-tag">{member}<button type="button" className="vela-tag__close" aria-label={`Show everyone, not only ${member}`} onClick={() => setParams({}, { replace: true })}><X size={12} strokeWidth={1.8} aria-hidden="true" /></button></span>
+            : <div className="team-w-160"><Select options={TEAMS} value={team} onChange={(e) => setTeam(e.target.value)} aria-label="Team" /></div>}
         </div>
       </div>
 
-      {aiNote && offset === 0 && (
+      {aiNote && (
         <Alert tone="info" icon={Sparkles} className="team-alert">
-          <div className="row"><span className="grow">{aiNote}</span><Button size="sm" variant="ghost" onClick={() => setAiNote(null)}>Dismiss</Button></div>
+          <div className="row"><span className="grow">{aiNote}</span><Button size="sm" variant="ghost" onClick={() => scheduleStore.set((s) => ({ ...s, aiNote: null }))}>Dismiss</Button></div>
         </Alert>
       )}
 
       {empty ? (
         <Panel>
           <Empty icon={CalendarX} title="No shifts drafted for this week"
-            action={<Button icon={Copy} onClick={() => setCopied(true)}>Copy week of 16 Nov</Button>}>
-            Copy the current week as a starting point, or plan with AI.
+            action={<Button icon={Copy} onClick={() => copyWeek(offset, `Week of 16 Nov copied to ${weekLabel(offset)} as a draft`)}>Copy week of 16 Nov</Button>}>
+            Copy the current week as a starting point, or apply a template.
           </Empty>
         </Panel>
       ) : (
@@ -109,70 +182,93 @@ export default function Schedule() {
           <div className="team-sched-wrap">
             <div className="team-sched">
               <div className="team-sched-h">Member</div>
-              {WEEK.map((d) => (
+              {days.map((d) => (
                 <div key={d.id} className={`team-sched-h ${offset === 0 && d.id === 1 ? 'today' : ''}`}>{d.short} <span className="ez-mono">{d.date}</span></div>
               ))}
               {rows.map((p) => (
-                <Row key={p.name} p={p} cells={grid[p.name]} flags={CELL_FLAGS} readOnly={readOnly}
+                <Row key={p.name} p={p} cells={grid[p.name]} flags={flags} types={types} readOnly={readOnly} today={offset === 0 ? 1 : -1}
+                  over={over} setOver={setOver} onDrop={drop}
                   onEdit={(day) => setEdit({ name: p.name, day, shifts: grid[p.name][day] })} />
               ))}
-              {coverage.map((c) => (
-                <CoverageRow key={c.s} c={c} />
-              ))}
+              {!member && openShifts.length > 0 && <OpenRow items={openShifts} types={types} offset={offset} onOpen={() => navigate('/team/swaps?tab=open')} />}
+              {!member && coverage.map((c) => <CoverageRow key={c.s} c={c} name={types[c.s].name} onPost={readOnly ? null : (d) => postOpen(c.s, d)} />)}
             </div>
           </div>
         </Panel>
       )}
 
       <div className="row wrap xs muted team-legend">
-        {Object.values(SHIFT_TYPES).map((t) => <span key={t.id} className="row"><span className={`team-sw ${t.tone}`} />{t.name} {t.id !== 'O' && <span className="ez-mono">{t.hours}</span>}</span>)}
-        <span>Click a cell to edit. Members confirm after publish.</span>
+        {Object.values(types).map((t) => <span key={t.id} className="row"><span className={`team-sw ${t.tone}`} />{t.name} {!t.rotating && <span className="ez-mono">{t.hours}</span>}</span>)}
+        <span>Select a cell to edit, or drag a shift to another cell. Select a coverage gap to post an open shift. Members confirm after publish.</span>
+        <Button size="sm" variant="link" icon={Settings} onClick={() => navigate('/settings/shifts')}>Edit shift types</Button>
       </div>
 
-      <Drawer open={!!edit} onClose={() => setEdit(null)} title={edit ? `${edit.name} · ${WEEK[edit.day].short} ${WEEK[edit.day].date} Nov` : ''}
+      <Drawer open={!!edit} onClose={() => setEdit(null)} title={edit ? `${edit.name} · ${days[edit.day].short} ${days[edit.day].date} ${days[edit.day].month}` : ''}
         footer={<><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" onClick={save}>Save to draft</Button></>}>
         {edit && (
           <div className="stack">
             <Field label="Shifts this day" hint="Pick two for a split day, e.g. Morning + On-call.">
               <div className="stack sm">
-                {Object.values(SHIFT_TYPES).map((t) => (
+                {Object.values(types).map((t) => (
                   <label key={t.id} className="row team-pick">
                     <Checkbox key={`${edit.name}-${edit.day}-${t.id}`} checked={edit.shifts.includes(t.id)} onChange={() => toggle(t.id)} label={t.name} />
-                    <span className="grow">{t.name}</span><span className="muted xs ez-mono">{t.id === 'O' ? '24h from 09:00' : t.hours}</span>
+                    <span className="grow">{t.name}</span><span className="muted xs ez-mono">{t.rotating ? '24h from 09:00' : t.hours}</span>
                   </label>
                 ))}
               </div>
             </Field>
             {flag && (
               <div className="row"><Chip tone={flag.tone}>{flag.label}</Chip>
-                <Button size="sm" variant="ghost" onClick={() => navigate(flag.label.startsWith('Swap') ? '/team/swaps' : '/team/leave')}>Open request</Button></div>
+                <Button size="sm" variant="ghost" onClick={() => navigate(`/team/${flag.to}`)}>Open request</Button></div>
             )}
-            <Field label="Note for member"><Textarea placeholder="Optional" /></Field>
+            {flag?.leave && edit.shifts.length > 0 && <Alert tone="warning">{edit.name.split(' ')[0]} is on approved leave this day. A shift here will not be covered.</Alert>}
             <div className="small muted">Changes stay in draft until you publish. The member is asked to confirm.</div>
           </div>
         )}
       </Drawer>
 
-      <Modal open={ai} onClose={() => setAi(false)} title="Plan with AI" width={520}
-        footer={<><Button onClick={() => setAi(false)}>Cancel</Button><Button variant="primary" icon={Sparkles} onClick={applyAi}>Draft changes</Button></>}>
-        <div className="stack">
-          <Field label="What should the schedule do?">
-            <Textarea defaultValue="Cover Saturday night. Keep rotation fair and don't give anyone more than 5 shifts." />
-          </Field>
-          <div className="stack sm small">
-            {[['Workload-aware', 'Reads open cards and tickets per person', true], ['Demand-based', 'Uses chat volume by hour from the last 4 weeks', true], ['Fair rotation', 'Spreads nights and weekends evenly', true], ['Respect leave and swaps', 'Approved and pending requests', true]].map(([l, h, on]) => (
-              <div key={l} className="row"><Checkbox checked={on} label={l} /><span className="grow">{l}</span><span className="muted xs">{h}</span></div>
-            ))}
+      <Modal open={!!ai} onClose={() => setAi(null)} title={`Plan with AI · ${weekLabel(offset)}`} width={560}
+        footer={ai && (ai.result
+          ? <><Button onClick={() => setAi((a) => ({ ...a, result: null }))}>Back</Button><Button variant="primary" disabled={!Object.keys(ai.result.edits).length} onClick={applyAi}>Add to draft</Button></>
+          : <><Button onClick={() => setAi(null)}>Cancel</Button><Button variant="primary" icon={Sparkles} disabled={!ai.prompt.trim()} onClick={draftAi}>Draft the week</Button></>)}>
+        {ai && !ai.result && (
+          <div className="stack">
+            <Field label="What should the schedule do?" hint="Name days and shifts to cover, and a limit like “no more than 5 shifts”.">
+              <Textarea value={ai.prompt} onChange={(e) => setAi((a) => ({ ...a, prompt: e.target.value }))} />
+            </Field>
+            <div className="stack sm small">
+              {AI_OPTIONS.map(([k, l, h]) => (
+                <div key={k} className="row"><Checkbox checked={ai[k]} label={l} onChange={(v) => setAi((a) => ({ ...a, [k]: v }))} /><span className="grow">{l}</span><span className="muted xs">{h}</span></div>
+              ))}
+            </div>
+            <AiOut show={aiOut} />
+            <AiSource />
           </div>
-          <div className="xs muted">AI drafts changes only. You review them before publishing.</div>
-        </div>
+        )}
+        {ai?.result && (
+          <div className="stack">
+            {ai.result.lines.length === 0
+              ? <Alert tone="success">This week already meets the plan. Nothing to change.</Alert>
+              : <ul className="team-ul">{ai.result.lines.map((l) => <li key={l}>{l}</li>)}</ul>}
+            <div className="xs muted">{Object.keys(ai.result.edits).length} cells change. They go into the draft; nothing is published until you publish.</div>
+            <AiSource />
+          </div>
+        )}
       </Modal>
-      {toast}
+
+      <Modal open={saveTpl !== null} onClose={() => setSaveTpl(null)} title="Save week as template"
+        footer={<><Button onClick={() => setSaveTpl(null)}>Cancel</Button><Button variant="primary" disabled={!saveTpl?.trim()} onClick={saveTemplate}>Save template</Button></>}>
+        <form onSubmit={(e) => { e.preventDefault(); if (saveTpl?.trim()) saveTemplate() }}>
+          <Field label="Template name" hint={`Saves every member's shifts for ${weekLabel(offset)}, drafts included.`}>
+            <Input autoFocus value={saveTpl ?? ''} onChange={(e) => setSaveTpl(e.target.value)} />
+          </Field>
+        </form>
+      </Modal>
     </div>
   )
 }
 
-function Row({ p, cells, flags: CELL_FLAGS, readOnly, onEdit }) {
+function Row({ p, cells, flags, types, readOnly, today, onEdit, over, setOver, onDrop }) {
   return (
     <>
       <div className="team-sched-who">
@@ -180,10 +276,13 @@ function Row({ p, cells, flags: CELL_FLAGS, readOnly, onEdit }) {
         <div className="truncate"><div className="truncate">{p.name}</div><div className="xs muted truncate">{p.role}</div></div>
       </div>
       {cells.map((c, i) => {
-        const flag = CELL_FLAGS[`${p.name}-${i}`]
+        const flag = flags[`${p.name}-${i}`]
         return (
-          <button key={i} className={`team-sched-cell ${i === 1 ? 'today' : ''}`} disabled={readOnly} onClick={() => onEdit(i)}>
-            {c.length ? c.map((s) => <Block key={s} id={s} />) : <span className="muted xs">Off</span>}
+          <button key={i} className={`team-sched-cell ${i === today ? 'today' : ''} ${over === `${p.name}-${i}` ? 'team-drop' : ''}`} disabled={readOnly} onClick={() => onEdit(i)}
+            onDragOver={readOnly ? undefined : (e) => { if (e.dataTransfer.types.includes(DRAG)) { e.preventDefault(); setOver(`${p.name}-${i}`) } }}
+            onDragLeave={() => setOver(null)} onDrop={(e) => onDrop(e, { name: p.name, day: i })}
+            aria-label={`${p.name}, ${DOW[i]}: ${c.length ? c.map((s) => types[s]?.name ?? s).join(' and ') : 'off'}${flag ? `, ${flag.label}` : ''}`}>
+            {c.length ? c.map((s) => <Block key={s} t={types[s]} drag={readOnly ? null : { name: p.name, day: i, code: s }} />) : <span className="muted xs">Off</span>}
             {flag && <span className={`team-flag ${flag.tone}`}>{flag.label}</span>}
           </button>
         )
@@ -192,16 +291,44 @@ function Row({ p, cells, flags: CELL_FLAGS, readOnly, onEdit }) {
   )
 }
 
-function CoverageRow({ c }) {
+function CoverageRow({ c, name, onPost }) {
   return (
     <>
-      <div className="team-sched-who team-cov-label"><span className="small muted">{SHIFT_TYPES[c.s].name} coverage</span></div>
+      <div className="team-sched-who team-cov-label"><span className="small muted">{name} coverage</span></div>
       {c.days.map((d, i) => (
         <div key={i} className="team-sched-cov">
           {d.min === 0 && d.n === 0 ? <span className="muted xs">—</span>
-            : <span className={`xs ${d.n < d.min ? 'bad strong' : 'muted'}`}>{d.n}/{d.min}</span>}
+            : d.n < d.min && onPost
+              ? <button type="button" className="xs bad strong team-idlink" title={`Post an open ${name} shift for ${DOW[i]}`} aria-label={`${name} ${DOW[i]}: ${d.n} of ${d.min}. Post an open shift`} onClick={() => onPost(i)}>{d.n}/{d.min}</button>
+              : <span className={`xs ${d.n < d.min ? 'bad strong' : 'muted'}`}>{d.n}/{d.min}</span>}
         </div>
       ))}
     </>
   )
 }
+
+/** Open shifts posted for this week: one row above coverage. */
+function OpenRow({ items, types, offset, onOpen }) {
+  const start = weekStart(offset)
+  return (
+    <>
+      <div className="team-sched-who team-cov-label"><Hand size={14} strokeWidth={1.8} aria-hidden="true" /><span className="small muted">Open shifts</span></div>
+      {DOW.map((_, i) => {
+        const iso = isoOf(addDays(start, i))
+        const here = items.filter((o) => o.date === iso)
+        return (
+          <div key={i} className="team-sched-cov">
+            {here.map((o) => (
+              <button key={o.id} type="button" className="xs team-idlink" onClick={onOpen}>
+                {types[o.shift]?.name} · {o.status === 'claimed' ? `taken by ${o.claimedBy.split(' ')[0]}` : 'open'}
+              </button>
+            ))}
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+/** The seven ISO dates of a week. */
+function days0(offset) { const s = weekStart(offset); return DOW.map((_, i) => isoOf(addDays(s, i))) }

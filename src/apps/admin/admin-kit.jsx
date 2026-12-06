@@ -1,9 +1,16 @@
 // Small shared pieces for super admin pages (any admin page may import these).
-//   OrgName, StatusChip, Badge, STATUS, fmt, ConfirmModal, useOrgs, BarChart, Meter, Health
+//   OrgName, OrgLink, StatusChip, Badge, STATUS, fmt, ConfirmModal, ImpersonateDialog, useOrgs, BarChart, Meter, Health
+// One pattern each, used on every admin page:
+//   toast        -> toast / toastUndo from './Shell' (the app toast, .ez-toast bottom left)
+//   dialog       -> <ConfirmModal> below (reason field on by default; reason={false} for a plain confirm; confirmText for type-to-confirm)
+//   org name     -> <OrgLink id="acme" /> (links to the org page) or <OrgName org={o} /> inside a row that is already a link
+//   impersonate  -> <ImpersonateDialog org={o} onClose={...} /> (asks the owner for access when none is granted)
 // Built on the design system classes (.vela-badge, .vela-progress, .ez-row-title, .ez-meta, Geist Mono for numbers).
-import { useState, useSyncExternalStore } from 'react'
-import { Modal, Button, Field, Textarea, cx } from '../../components/ui'
-import { ORGS } from './data'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Modal, Button, Field, Textarea, Input, cx } from '../../components/ui'
+import { useOrgs, findOrg, useImpPolicy, useSupportAccess, accessStateOf, requestSupportAccess } from './store'
+import { useImpersonation, toast } from './Shell'
 import './admin-kit.css'
 
 export const fmt = (n) => (n == null ? '—' : Number(n).toLocaleString('en-US'))
@@ -37,40 +44,110 @@ export function OrgName({ org, sub, size }) {
   )
 }
 
-/* Live org list shared by admin pages in this tab (status changes made on one page show on the others). */
-let orgState = ORGS.map((o) => ({ ...o }))
-const orgSubs = new Set()
-export function useOrgs() {
-  const orgs = useSyncExternalStore((s) => { orgSubs.add(s); return () => orgSubs.delete(s) }, () => orgState)
-  const update = (id, patch) => { orgState = orgState.map((o) => (o.id === id ? { ...o, ...(typeof patch === 'function' ? patch(o) : patch) } : o)); orgSubs.forEach((s) => s()) }
-  return [orgs, update]
+/** Select with value/label options on the design-system control. options: ['a'] or [{ value, label }]. onChange(value). */
+export const SelectV = ({ value, onChange, options, className, ...rest }) => (
+  <select className={cx('vela-input', 'ez-kit-control', 'ez-kit-select', 'select', className)} value={value} onChange={(e) => onChange(e.target.value)} {...rest}>
+    {options.map((o) => (typeof o === 'string' ? <option key={o}>{o}</option> : <option key={o.value} value={o.value}>{o.label}</option>))}
+  </select>
+)
+
+/** Org name that opens the organization. Pass id or org. Use it wherever an org is named outside the Organizations list. */
+export function OrgLink({ id, org, sub = false, size = 'sm' }) {
+  const [orgs] = useOrgs()
+  const o = orgs.find((x) => x.id === (id ?? org?.id)) ?? org ?? findOrg(id)
+  if (!o) return <span className="ez-row-title">{id}</span>
+  return <Link className="adm-kit-orglink" to={`/orgs/all?org=${o.id}`} onClick={(e) => e.stopPropagation()} title={`Open ${o.name}`}><OrgName org={o} sub={sub} size={size} /></Link>
 }
 
+/* Live org list shared by every admin page (store.js). */
+export { useOrgs }
+
 /**
- * Confirm modal. reason: require a written reason (logged to the audit log).
- * children: extra fields. onConfirm(reason) runs when confirmed.
+ * The one confirm dialog of the admin. reason: require a written reason (saved to the audit log), on by default.
+ * confirmText: the user must type this text. children: extra fields. onConfirm(reason) runs when confirmed; the caller closes the dialog.
  */
-export function ConfirmModal({ open, onClose, title, body, children, confirmLabel = 'Confirm', danger, reason = true, reasonLabel = 'Reason (saved to the audit log)', reasonPlaceholder, onConfirm, disabled }) {
+export function ConfirmModal({ open, onClose, title, body, children, confirmLabel = 'Confirm', danger, reason = true, reasonLabel = 'Reason (saved to the audit log)', reasonPlaceholder, confirmText, onConfirm, disabled }) {
   const [text, setText] = useState('')
+  const [typed, setTyped] = useState('')
+  useEffect(() => { if (open) { setText(''); setTyped('') } }, [open])
   if (!open) return null
-  const close = () => { setText(''); onClose() }
+  const blocked = disabled || (reason && text.trim().length < 4) || (confirmText && typed.trim() !== confirmText)
   return (
-    <Modal open onClose={close} title={title} width={500}
+    <Modal open onClose={onClose} title={title} width={500}
       footer={<>
-        <Button onClick={close}>Cancel</Button>
-        <Button variant={danger ? 'danger' : 'primary'}
-          disabled={disabled || (reason && text.trim().length < 4)} onClick={() => { onConfirm(text.trim()); setText('') }}>{confirmLabel}</Button>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant={danger ? 'danger' : 'primary'} disabled={!!blocked} onClick={() => onConfirm?.(text.trim())}>{confirmLabel}</Button>
       </>}>
       <div className="adm-kit-stack">
         {body && <div className="adm-kit-body">{body}</div>}
         {children}
         {reason && (
           <Field label={reasonLabel}>
-            <Textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={reasonPlaceholder ?? 'For example: ticket #4821, owner asked for help with WhatsApp setup'} style={{ minHeight: 72 }} />
+            <Textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={reasonPlaceholder ?? 'For example: support request S-2291, owner asked for help with WhatsApp setup'} style={{ minHeight: 72 }} />
           </Field>
         )}
+        {confirmText && <Field label={<>Type <b>{confirmText}</b> to confirm</>}><Input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={confirmText} /></Field>}
       </div>
     </Modal>
+  )
+}
+
+/**
+ * The one impersonation prompt (Organizations, Org support, Staff policy preview). It follows the policy set in
+ * Staff & roles: the organization must have granted EzyDesk support access (unless it is suspended or pending
+ * deletion, which allows a read-only review), a ticket reference and a reason are required, read-only unless the
+ * policy allows editing, never longer than the maximum length. Without a grant it asks the owner for access instead.
+ * onStarted(session) runs after the session starts.
+ */
+export function ImpersonateDialog({ org, onClose, onStarted, reasonHint, ticketHint }) {
+  const policy = useImpPolicy()
+  const access = useSupportAccess()
+  const { start } = useImpersonation()
+  const [len, setLen] = useState('')
+  const [mode0, setAccess] = useState('')
+  const [ticket, setTicket] = useState('')
+  useEffect(() => { setLen(''); setAccess(''); setTicket(ticketHint ?? '') }, [org?.id, ticketHint])
+  if (!org) return null
+  const state = accessStateOf(org, access, policy)
+  const grant = access.grants[org.id]
+  const ticketField = <Field label="Ticket or support request" hint="Saved with the session, for example S-2291"><Input value={ticket} onChange={(e) => setTicket(e.target.value)} placeholder="S-2291" /></Field>
+  if (state === 'none' || state === 'requested') {
+    const req = access.requests[org.id]
+    return (
+      <ConfirmModal open onClose={onClose} title={`Request access to ${org.name}`} confirmLabel={req ? 'Send reminder' : 'Request access'} disabled={ticket.trim().length < 3}
+        reasonLabel="Reason (sent to the owner and saved to the audit log)" reasonPlaceholder={reasonHint ?? 'For example: reproducing the WhatsApp delay you reported'}
+        body={<>{org.name} has not granted EzyDesk support access. We email <b>{org.owner}</b> and the workspace admins; they can allow access for a set time in their dashboard (Settings, Security). You can start a session once they do.{req && <> Already requested by {req.by}, {req.when.replace('Today ', 'today ')}.</>}</>}
+        onConfirm={(reason) => { requestSupportAccess(org.id, ticket.trim(), reason); toast(`Access requested from ${org.owner}`); onClose() }}>
+        {ticketField}
+      </ConfirmModal>
+    )
+  }
+  const lengths = [15, 30, 60, 120].filter((m) => m <= policy.maxMinutes)
+  const minutes = Number(len) || Math.min(30, policy.maxMinutes)
+  const review = state === 'review'
+  const mode = review ? 'Read-only' : mode0 || 'Read-only'
+  return (
+    <ConfirmModal open onClose={onClose} title={`Impersonate ${org.name}`} confirmLabel="Start session" disabled={ticket.trim().length < 3}
+      reasonPlaceholder={reasonHint ?? 'For example: reproducing the WhatsApp delay'}
+      body={<>You will see EzyDesk as <b>{org.owner}</b> (owner) sees it. The session ends by itself after the chosen time; start and end go to the impersonation log and the audit log.{' '}
+        {review ? <>This organization is {org.status === 'suspended' ? 'suspended' : 'pending deletion'}, so you can open it read-only for a trust and safety review without a grant.</>
+          : grant ? <>Support access granted by {grant.by} until <b>{grant.until}</b>.</> : null}</>}
+      onConfirm={(reason) => {
+        const session = start(org, { reason, ticket: ticket.trim(), minutes, access: mode, notify: policy.notify, basis: review ? 'trust and safety review' : grant ? `granted by ${grant.by}` : 'policy allows' })
+        toast(`${mode} session started for ${org.name}. It ends in ${minutes} minutes.`)
+        onClose(); onStarted?.(session)
+      }}>
+      {ticketField}
+      <div className="grid g2">
+        <Field label="Session length" hint={`Policy maximum: ${policy.maxMinutes} minutes`}>
+          <SelectV value={String(minutes)} onChange={setLen} options={lengths.map((m) => ({ value: String(m), label: m === 120 ? '2 hours' : `${m} minutes` }))} />
+        </Field>
+        <Field label="Access" hint={review ? 'Read-only for a review' : policy.readOnly ? 'Read-only is the default. Edit access is logged separately.' : undefined}>
+          <SelectV value={mode} onChange={setAccess} disabled={review} options={review ? ['Read-only'] : ['Read-only', 'Read and write']} />
+        </Field>
+      </div>
+      <p className="ez-meta">{policy.notify ? `${org.owner} is emailed that EzyDesk support opened the workspace, with your reason.` : 'The owner is not notified (policy in Staff & roles).'}</p>
+    </ConfirmModal>
   )
 }
 

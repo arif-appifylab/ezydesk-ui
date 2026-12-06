@@ -1,8 +1,4 @@
 /* Shared helpers for support / security / health / staff / audit / config */
-.adm-support-toast { position: fixed; left: var(--space-6); bottom: var(--space-6); background: var(--surface-inverse); color: var(--text-on-inverse); padding: var(--space-2-5) var(--space-4); border-radius: var(--radius-md); font-size: var(--text-sm); z-index: var(--z-toast); box-shadow: var(--shadow-lg); max-width: calc(100vw - 32px); }
-.adm-support-org { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; }
-.adm-support-logo { width: 24px; height: 24px; border-radius: var(--radius-sm); background: var(--surface-sunken); color: var(--text-muted); display: grid; place-items: center; font-size: 10.5px; font-weight: var(--weight-semibold); flex: none; }
-.adm-support-logo.lg { width: 36px; height: 36px; border-radius: var(--radius-md); font-size: var(--text-sm); }
 .adm-support-savebar { position: sticky; bottom: 12px; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2-5) var(--space-3) var(--space-2-5) var(--space-4); margin-top: var(--space-4); background: var(--surface-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); font-size: var(--text-sm); z-index: 5; }
 .adm-support-kv { display: grid; grid-template-columns: 120px 1fr; gap: var(--space-2) var(--space-3); margin: 0; font-size: var(--text-sm); }
 .adm-support-kv dt { color: var(--text-muted); }

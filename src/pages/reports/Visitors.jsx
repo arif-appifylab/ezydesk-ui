@@ -1,52 +1,53 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Settings2 } from 'lucide-react'
-import { Panel, KpiRow, Table, Chip, Drawer, Button, Segmented } from '../../components/ui'
-import { ReportShell, useFilters } from './Shell'
-import { BarChart, LineChart, HBars, Legend } from './charts'
-import { labels, counts, sum, delta, fmtN, fmtPct, scaled } from './data'
+import { Panel, Table, Chip, Drawer, Button, Segmented, Empty } from '../../components/ui'
+import { productById } from '../settings/catalog'
+import { useMessages } from '../settings/stores'
+import { useState } from 'react'
+import { ReportShell, useFilters, Kpis } from './Shell'
+import { LineChart, BarChart, HBars, Legend } from './charts'
+import { labels, counts, sum, delta, fmtN, fmtPct, split, CHANNELS, CONVERSATIONS_PER_DAY } from './data'
 
-// Proactive triggers: the same messages as Settings → Messages & triggers (m = that message's id, used by
-// "Edit trigger" → /settings/messaging?m=<id>). sent = per day, whole org; rates are shares of the previous step.
-const TRIGGERS = [
-  { id: 't1', m: 1, name: 'Help on the pricing page', type: 'Chat message', product: 'Acme CRM', sent: 64, open: 0.62, reply: 0.21, conv: 0.09, goal: 'Trial started', status: 'Live', audience: 'Page URL contains /pricing · anonymous visitors', cap: 'Once per person every 7 days' },
-  { id: 't2', m: 2, name: 'Cart over $100, idle 2 min', type: 'Abandoned cart', product: 'Acme Store', sent: 22, open: 0.7, reply: 0.27, conv: 0.24, goal: 'Order placed', status: 'Live', audience: 'Cart value over $100 · shop.acme.com/cart', cap: 'Once per person every 30 days' },
-  { id: 't3', m: 3, name: 'Exit intent: 10% off first order', type: 'Popup', product: 'Acme Store', sent: 31, open: 0.48, reply: 0.08, conv: 0.11, goal: 'Order placed', status: 'Live', audience: 'New visitors tagged Lead · shop.acme.com', cap: 'Once per person every 30 days' },
-  { id: 't4', m: 6, name: 'Trial ending, returning user', type: 'Chat message', product: 'Acme CRM', sent: 48, open: 0.39, reply: 0.05, conv: 0.04, goal: 'Plan upgraded', status: 'Live', audience: 'Trial users with 3 days or less, returning', cap: 'Once per person' },
-  { id: 't5', m: 5, name: 'Google Ads visitors: free migration', type: 'Banner', product: 'Acme Pay', sent: 37, open: 0.55, reply: 0.18, conv: 0.07, goal: 'Demo booked', status: 'Live', audience: 'UTM source = google · anonymous visitors', cap: 'Once per person' },
-  { id: 't6', m: 9, name: 'CSAT after first payout', type: 'CSAT survey', product: 'Acme Pay', sent: 9, open: 0.81, reply: 0.12, conv: 0.19, goal: 'Survey answered', status: 'Paused', audience: 'Event payout.completed (first)', cap: 'Once per person' },
-]
-
-const PAGES = [['/pricing', 0.27], ['/checkout', 0.16], ['/docs/api', 0.12], ['/', 0.11], ['/card-readers', 0.09], ['/integrations', 0.07], ['Other', 0.18]]
-const SOURCES = [['Google search', 0.34], ['Direct', 0.24], ['Google Ads', 0.14], ['Referral', 0.11], ['Email campaign', 0.09], ['Social', 0.08]]
+// Proactive messages are the ones in Settings › Messages and triggers (same names, same numbers).
+// The store keeps last-30-day totals; other ranges scale them per day.
+const TYPE = { chat: 'Chat message', banner: 'Banner', popup: 'Popup', inapp: 'In-app message', changelog: 'Changelog', tour: 'Product tour', nps: 'NPS survey', csat: 'CSAT survey', cart: 'Abandoned cart', post: 'Post-purchase' }
+const PAGES = [['/pricing', 27], ['/checkout', 16], ['/docs/api', 12], ['/', 11], ['/card-readers', 9], ['/integrations', 7], ['Other', 18]]
+const SOURCES = [['Google search', 34], ['Direct', 24], ['Google Ads', 14], ['Referral', 11], ['Email campaign', 9], ['Social', 8]]
+const WEB = CHANNELS.find((c) => c.id === 'Website chat')
 
 export default function Visitors() {
   const [f, setF] = useFilters()
-  const [open, setOpen] = useState(null)
+  const [params, setParams] = useSearchParams()
   const [by, setBy] = useState('page')
   const navigate = useNavigate()
+  const messages = useMessages()
   const L = labels(f)
-  const visitors = counts(f, 'vi-v', 3400, { weekend: 0.7 })
+  const g = { ...f, shift: 'All shifts' } // not split by shift
+  const visitors = counts(g, 'vi-v', 3400, { weekend: 0.7 })
   const returning = visitors.map((v, i) => Math.round(v * (0.31 + (i % 3) * 0.02)))
-  const chatsStarted = counts(f, 'vi-chats', 112)
-  const proactiveSent = counts(f, 'vi-sent', 211, { weekend: 0.65 })
+  // Chats started on the website = the Website chat channel (Reports › Channels).
+  const chatsStarted = counts(g, 'vi-chats', CONVERSATIONS_PER_DAY * WEB.share)
   const totalV = sum(visitors)
   const startRate = (sum(chatsStarted) / (totalV || 1)) * 100
-  const rows = TRIGGERS.filter((t) => f.product === 'All products' || t.product === f.product).map((t) => ({ ...t, n: scaled(f, t.sent, { productable: false }) }))
+  const days = f.range === '7d' ? 7 : f.range === '30d' ? 30 : 90
+  const k = (v) => Math.round((v / 30) * days)
+  const rows = messages.filter((m) => m.sent > 0 && (f.product === 'All products' || productById(m.product)?.name === f.product))
+    .map((m) => ({ ...m, n: k(m.sent), o: k(m.opened), r: k(m.replied), c: k(m.converted ?? 0), productName: productById(m.product)?.name ?? '—' }))
   const sentN = sum(rows.map((r) => r.n))
-  const openedN = sum(rows.map((r) => Math.round(r.n * r.open)))
-  const repliedN = sum(rows.map((r) => Math.round(r.n * r.open * r.reply)))
-  const convN = sum(rows.map((r) => Math.round(r.n * r.conv)))
-  const split = (list, total) => list.map(([label, s]) => ({ label, value: Math.round(total * s) }))
-  const t = TRIGGERS.find((x) => x.id === open)
+  const openedN = sum(rows.map((r) => r.o))
+  const repliedN = sum(rows.map((r) => r.r))
+  const convN = sum(rows.map((r) => r.c))
+  const parts = (list, total) => { const v = split(total, list.map(([, x]) => x)); return list.map(([label], i) => ({ label, value: v[i] })) }
+  const open = rows.find((x) => String(x.id) === params.get('m')) ?? null
+  const setOpen = (id) => { const p = new URLSearchParams(params); if (id) p.set('m', id); else p.delete('m'); setParams(p, { replace: true }) }
 
   return (
-    <ReportShell title="Visitors & proactive" subtitle="Website visitors, proactive messages and what they lead to" f={f} setF={setF}>
-      <KpiRow items={[
-        { label: 'Visitors', value: fmtN(totalV), ...delta(f, 'vi-v') },
-        { label: 'Proactive messages sent', value: fmtN(sum(proactiveSent)), ...delta(f, 'vi-sent') },
-        { label: 'Chat-start rate', value: `${startRate.toFixed(1)}%`, ...delta(f, 'vi-rate', { spread: 0.04, unit: ' pts' }) },
-        { label: 'Proactive conversion', value: fmtPct((convN / (sentN || 1)) * 100), ...delta(f, 'vi-conv', { spread: 0.05, unit: ' pts' }) },
+    <ReportShell title="Visitors & proactive" subtitle="Website visitors, proactive messages and what they lead to" f={f} setF={setF} shiftable={false}>
+      <Kpis items={[
+        { label: 'Visitors', value: fmtN(totalV), ...delta(g, 'vi-v'), to: '/inbox/visitors' },
+        { label: 'Proactive messages sent', value: fmtN(sentN), delta: `${rows.length} messages`, to: '/settings/messaging' },
+        { label: 'Chat-start rate', value: `${startRate.toFixed(1)}%`, ...delta(g, 'vi-rate', { spread: 0.04, unit: ' pts' }) },
+        { label: 'Proactive conversion', value: fmtPct((convN / (sentN || 1)) * 100), ...delta(g, 'vi-conv', { spread: 0.05, unit: ' pts' }) },
       ]} />
 
       <div className="grid g21 rep-gap">
@@ -60,55 +61,55 @@ export default function Visitors() {
             { label: 'Replied', value: repliedN, note: fmtPct((repliedN / (sentN || 1)) * 100) },
             { label: 'Converted', value: convN, note: fmtPct((convN / (sentN || 1)) * 100) },
           ]} />
-          <div className="xs faint rep-mt">Converted = trigger goal reached within 24 h.</div>
+          <div className="xs muted rep-mt">Converted = the message’s goal reached within 24 h.</div>
         </Panel>
       </div>
 
-      <Panel title="Conversion by trigger" pad={false} className="rep-gap" actions={<span className="xs muted">Click a trigger for details</span>}>
-        <Table rows={rows} onRowClick={(r) => setOpen(r.id)} columns={[
-          { key: 'name', label: 'Trigger', render: (r) => <span><span className="ez-row-title">{r.name}</span><div className="ez-meta">{r.product}</div></span> },
-          { key: 'type', label: 'Type', render: (r) => <span className="small muted">{r.type}</span> },
-          { key: 'n', label: 'Sent', align: 'right', render: (r) => fmtN(r.n) },
-          { key: 'open', label: 'Opened', align: 'right', render: (r) => fmtPct(r.open * 100) },
-          { key: 'reply', label: 'Replied', align: 'right', render: (r) => fmtPct(r.open * r.reply * 100) },
-          { key: 'conv', label: 'Converted', align: 'right', render: (r) => <b>{fmtPct(r.conv * 100)}</b> },
-          { key: 'goal', label: 'Goal', render: (r) => <span className="small muted">{r.goal}</span> },
-          { key: 'status', label: 'Status', render: (r) => <Chip tone={r.status === 'Live' ? 'ok' : undefined}>{r.status}</Chip> },
-        ]} />
+      <Panel title="Conversion by message" pad={false} className="rep-gap" actions={<span className="xs muted">Open a message for details</span>}>
+        {rows.length === 0 ? <Empty title="No proactive messages sent">Messages for this product show here once they are live.</Empty> : (
+          <Table rows={rows} onRowClick={(r) => setOpen(r.id)} columns={[
+            { key: 'name', label: 'Message', render: (r) => <span><span className="ez-row-title">{r.name}</span><div className="ez-meta">{r.productName}</div></span> },
+            { key: 'type', label: 'Type', render: (r) => <span className="small muted">{TYPE[r.type]}</span> },
+            { key: 'n', label: 'Sent', align: 'right', render: (r) => fmtN(r.n) },
+            { key: 'open', label: 'Opened', align: 'right', render: (r) => fmtPct((r.o / (r.n || 1)) * 100) },
+            { key: 'reply', label: 'Replied', align: 'right', render: (r) => fmtPct((r.r / (r.n || 1)) * 100) },
+            { key: 'conv', label: 'Converted', align: 'right', render: (r) => (r.goal && r.goal !== 'None' ? <b>{fmtPct((r.c / (r.n || 1)) * 100)}</b> : '—') },
+            { key: 'goal', label: 'Goal', render: (r) => <span className="small muted">{r.goal ?? 'None'}</span> },
+            { key: 'status', label: 'Status', render: (r) => <Chip tone={r.status === 'Live' ? 'ok' : undefined}>{r.status}</Chip> },
+          ]} />
+        )}
       </Panel>
 
       <div className="grid g2">
-        <Panel title="Chats started" actions={<span className="xs muted">{f.range === '90d' ? 'per week' : 'per day'}</span>}>
-          <BarChart series={[{ name: 'Chats started', values: chatsStarted }]} labels={L} yLabel="Chats started from the website" />
+        <Panel title="Chats started on the website" actions={<span className="xs muted">{f.range === '90d' ? 'per week' : 'per day'}</span>}>
+          <BarChart series={[{ name: 'Chats started', values: chatsStarted }]} labels={L} yLabel="Same as Website chat in Reports › Channels" />
         </Panel>
         <Panel title="Where visitors start chats" actions={<Segmented items={[{ id: 'page', label: 'Page' }, { id: 'source', label: 'Source' }]} value={by} onChange={setBy} />}>
-          <HBars accentFirst rows={split(by === 'page' ? PAGES : SOURCES, sum(chatsStarted))} />
+          <HBars accentFirst rows={parts(by === 'page' ? PAGES : SOURCES, sum(chatsStarted))} />
         </Panel>
       </div>
 
-      <Drawer open={!!t} onClose={() => setOpen(null)} title={t?.name ?? ''}
-        footer={<><Button onClick={() => setOpen(null)}>Close</Button><Button variant="primary" icon={Settings2} onClick={() => navigate(`/settings/messaging?m=${t.m}`)}>Edit trigger</Button></>}>
-        {t && (
+      <Drawer open={!!open} onClose={() => setOpen(null)} title={open?.name ?? ''}
+        footer={open && <><Button onClick={() => setOpen(null)}>Close</Button><Button variant="primary" icon={Settings2} onClick={() => navigate(`/settings/messaging?m=${open.id}`)}>Edit message</Button></>}>
+        {open && (
           <div className="stack">
             <div className="rep-kv">
-              <span>Type</span><span>{t.type}</span>
-              <span>Product</span><span>{t.product}</span>
-              <span>Audience</span><span>{t.audience}</span>
-              <span>Frequency cap</span><span>{t.cap}</span>
-              <span>Goal</span><span>{t.goal}</span>
-              <span>Status</span><span><Chip tone={t.status === 'Live' ? 'ok' : undefined}>{t.status}</Chip></span>
+              <span>Type</span><span>{TYPE[open.type]}</span>
+              <span>Product</span><span>{open.productName}</span>
+              <span>Audience</span><span>{open.audience.map((a) => `${a[0]} ${a[1]} ${a[2]}`).join(' · ')}</span>
+              <span>Trigger</span><span>{open.trigger[0]}{open.trigger[1] ? ` · ${open.trigger[1]}` : ''}</span>
+              <span>Frequency cap</span><span>{open.cap}</span>
+              <span>Goal</span><span>{open.goal ?? 'None'}</span>
+              <span>Status</span><span><Chip tone={open.status === 'Live' ? 'ok' : undefined}>{open.status}</Chip></span>
             </div>
             <div className="divider" />
-            <HBars accentFirst rows={(() => {
-              const n = scaled(f, t.sent, { productable: false })
-              return [
-                { label: 'Sent', value: n },
-                { label: 'Opened', value: Math.round(n * t.open) },
-                { label: 'Replied', value: Math.round(n * t.open * t.reply) },
-                { label: 'Converted', value: Math.round(n * t.conv) },
-              ]
-            })()} />
-            <div className="xs faint">Same date range and shift filter as the report.</div>
+            <HBars accentFirst rows={[
+              { label: 'Sent', value: open.n },
+              { label: 'Opened', value: open.o },
+              { label: 'Replied', value: open.r },
+              { label: 'Converted', value: open.c },
+            ]} />
+            <div className="xs muted">Same date range as the report. Settings › Messages and triggers shows the last 30 days.</div>
           </div>
         )}
       </Drawer>

@@ -1,263 +1,315 @@
-// Inbox → Social comments: Facebook / Instagram comments on posts and ads.
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Search, ThumbsUp, EyeOff, Eye, Trash2, CircleCheck, RotateCcw, Image, ExternalLink, Lock, Send, ShieldAlert, Check, Filter, UserPlus, UserX } from 'lucide-react'
-import { Avatar, Button, Chip, Empty, Input, Menu, MenuItem, MenuLabel, MenuSep, Modal, Segmented, cx } from '../../components/ui'
-import { TEAM } from '../../data/mock'
-import { addThread } from './threadStore'
-import { POSTS, COMMENTS } from './commentsData'
+// Inbox → Social comments: Facebook, Instagram, YouTube and LinkedIn comments on posts, ads and videos.
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import {
+  Search, ThumbsUp, EyeOff, Eye, Trash2, CircleCheck, RotateCcw, ShieldAlert, ShieldCheck, ListFilter, UserPlus, Flag, Ban, Ellipsis, Ticket,
+  PanelRight, ArrowLeft, ListChecks, Tag as TagIcon, Plus, MessagesSquare, MailOpen, Frown, Smile, GalleryVerticalEnd,
+} from 'lucide-react'
+import { Avatar, Button, Chip, Empty, Input, Menu, MenuItem, MenuSep, Modal, Segmented, Tag, cx } from '../../components/ui'
+import { toast, useStore } from '../settings/toast'
+import { POSTS, NETWORKS, NETWORK_IDS, LABELS, KIND_LABEL, INCOMING, postTitle, labelName } from './commentsData'
 import { ProductTag, firstName } from './bits'
-import { Facebook, Instagram } from './threadChannels'
+import { AGENTS, NetworkIcon, NetworkBadge, Pick, StateChips, Collision, AssignItems, LabelItems, CommentThread, ReplyBox } from './commentsParts'
+import { PostCard, PostView, PostItems, AuthorPanel, CreateRequestModal } from './commentsPanels'
+import RulesDrawer from './commentsRules'
+import {
+  ME, commentsStore, updateComment, updateMany, removeComments, assignTo, toggleLabel, addLabel, setStatus, setHidden, sendReply, createRequestFrom, receiveComment,
+} from './commentsStore'
+import './comments.css'
 
-const ME = 'Rafi Hasan'
-const PLATFORM = { facebook: { label: 'Facebook', Icon: Facebook }, instagram: { label: 'Instagram', Icon: Instagram } }
-const DM = { facebook: 'Messenger', instagram: 'Instagram DM' }
-const DM_CHANNEL = { facebook: 'messenger', instagram: 'instagram' }
-const AGENTS = TEAM.filter((m) => m.team === 'Support' || m.role === 'Manager')
-const VIEWS = [{ id: 'open', label: 'Open' }, { id: 'hidden', label: 'Hidden' }, { id: 'done', label: 'Done' }]
+const SW = 1.8
+const VIEWS = [{ id: 'open', label: 'Open' }, { id: 'followup', label: 'Follow up' }, { id: 'hidden', label: 'Hidden' }, { id: 'done', label: 'Done' }, { id: 'spam', label: 'Spam' }]
+const NO_FILTERS = { network: 'all', post: 'all', assignee: 'any', label: 'all', unread: false, negative: false }
+const narrow = () => typeof window !== 'undefined' && window.matchMedia?.('(max-width: 1360px)').matches
 
-const inView = (c, v) => (v === 'hidden' ? c.hidden : v === 'open' ? c.status === 'open' && !c.hidden : c.status === 'done' && !c.hidden)
+// Spam has its own view; Hidden lists what is hidden from the public and is not spam.
+const inView = (c, v) => (v === 'spam' ? c.status === 'spam' : v === 'hidden' ? c.hidden && c.status !== 'spam' : c.status === v && !c.hidden)
+const assigneeMatch = (a, c) => a === 'any' || (a === 'me' && c.assignee === ME) || (a === 'none' && !c.assignee) || c.assignee === a
+const assigneeLabel = (a) => (a === 'me' ? 'Me' : a === 'none' ? 'Unassigned' : a)
 
 export default function CommentsView() {
-  const [items, setItems] = useState(() => structuredClone(COMMENTS))
+  const [{ items, rules, notes }] = useStore(commentsStore)
+  const [params, setParams] = useSearchParams()
+  const postId = POSTS[params.get('post')] ? params.get('post') : null
   const [view, setView] = useState('open')
-  const [platform, setPlatform] = useState('all')
+  const [f, setF] = useState(NO_FILTERS)
   const [q, setQ] = useState('')
   const [selected, setSelected] = useState(null)
+  const [opened, setOpened] = useState(false) // phone: the list shows first
+  const [selecting, setSelecting] = useState(false)
+  const [picked, setPicked] = useState([])
+  const [panel, setPanel] = useState(() => !narrow())
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const [requestFor, setRequestFor] = useState(null)
+  const [confirm, setConfirm] = useState(null) // ids to delete
 
-  const base = items.filter((c) => (platform === 'all' || POSTS[c.post].platform === platform)
-    && (!q || (c.author + c.text + POSTS[c.post].caption).toLowerCase().includes(q.toLowerCase())))
+  // One comment arrives while the page is open, after the moderation rules ran on it.
+  useEffect(() => {
+    if (commentsStore.get().arrived) return undefined
+    const t = setTimeout(() => { const c = receiveComment(INCOMING); if (c) toast(`New comment from ${c.author}`) }, 20000)
+    return () => clearTimeout(t)
+  }, [])
+
+  const ql = q.trim().toLowerCase()
+  const base = items.filter((c) => {
+    const p = POSTS[c.post]
+    return (f.network === 'all' || p.platform === f.network) && (f.post === 'all' || c.post === f.post) && assigneeMatch(f.assignee, c)
+      && (f.label === 'all' || c.labels.includes(f.label)) && (!f.unread || c.unread) && (!f.negative || c.negative)
+      && (!ql || (c.author + c.text + p.caption).toLowerCase().includes(ql))
+  })
   const rows = base.filter((c) => inView(c, view))
   const current = items.find((c) => c.id === (selected ?? rows[0]?.id)) ?? null
+  const pickedIds = picked.filter((id) => rows.some((r) => r.id === id))
 
+  // Deep link: /inbox/comments?comment=<id> opens that comment in the view it lives in.
+  const linked = params.get('comment')
+  useEffect(() => {
+    const c = linked && items.find((x) => x.id === linked)
+    if (!c) return
+    setView(VIEWS.find((v) => inView(c, v.id))?.id ?? 'open'); setF(NO_FILTERS); setQ(''); setSelected(c.id); setOpened(true)
+  }, [linked]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const setPost = (id) => { setParams(id ? { post: id } : {}); if (id) setOpened(true) }
+  const open = (id) => {
+    setSelected(id); setOpened(true)
+    if (postId) setParams({})
+    updateComment(id, (c) => (c.unread ? { ...c, unread: false } : c))
+  }
   // Acting on a comment keeps it open, even when it moves out of the current view (e.g. Open → Done)
-  const update = (id, fn) => { setSelected(id); setItems((cs) => cs.map((c) => (c.id === id ? fn(c) : c))) }
-  const remove = (id) => { setItems((cs) => cs.filter((c) => c.id !== id)); setSelected(null) }
+  const update = (id, fn) => { setSelected(id); updateComment(id, fn) }
+  const remove = (ids) => {
+    removeComments(ids)
+    if (ids.includes(current?.id)) setSelected(null)
+    setPicked((p) => p.filter((id) => !ids.includes(id)))
+    setConfirm(null)
+    toast(ids.length === 1 ? 'Comment deleted' : `${ids.length} comments deleted`)
+  }
+  const bulk = (fn, done) => { updateMany(pickedIds, fn); toast(`${pickedIds.length} ${pickedIds.length === 1 ? 'comment' : 'comments'} ${done}`); setPicked([]) }
+  const createRequest = (fields) => {
+    const id = createRequestFrom(requestFor, fields)
+    setRequestFor(null)
+    if (id) toast(`Request #${id} created`)
+  }
+
+  const active = [
+    f.network !== 'all' && { key: 'network', label: NETWORKS[f.network].label },
+    f.post !== 'all' && { key: 'post', label: postTitle(POSTS[f.post]) },
+    f.assignee !== 'any' && { key: 'assignee', label: `Assignee: ${assigneeLabel(f.assignee)}` },
+    f.label !== 'all' && { key: 'label', label: labelName(f.label) },
+    f.unread && { key: 'unread', label: 'Unread' },
+    f.negative && { key: 'negative', label: 'Negative' },
+  ].filter(Boolean)
+  const requestComment = items.find((c) => c.id === requestFor)
+  const confirmOne = confirm?.length === 1 ? items.find((c) => c.id === confirm[0]) : null
 
   return (
-    <div className="inbox-root">
+    <div className={cx('inbox-root', opened && 'inbox-root--open')}>
       <div className="inbox-list">
         <div className="inbox-list-head">
           <div className="inbox-list-bar">
             <h1 className="ez-section-title">Social comments</h1>
-            <Menu align="right" width={200} trigger={
-              <Button variant="ghost" size="sm" iconOnly icon={Filter} aria-label={platform === 'all' ? 'Filter by platform' : `Platform: ${PLATFORM[platform].label}`} className={platform !== 'all' ? 'inbox-on' : ''} />
-            }>
-              <MenuLabel>Platform</MenuLabel>
-              {['all', 'facebook', 'instagram'].map((p) => (
-                <MenuItem key={p} onClick={() => setPlatform(p)} right={platform === p ? <Check size={14} strokeWidth={1.8} /> : null}>
-                  {p === 'all' ? 'All platforms' : <span className="row">{(() => { const I = PLATFORM[p].Icon; return <I size={16} /> })()}{PLATFORM[p].label}</span>}
-                </MenuItem>
-              ))}
-            </Menu>
+            <span className="inbox-list-tools">
+              <Menu align="right" width={320} trigger={<Button variant="ghost" size="sm" iconOnly icon={GalleryVerticalEnd} aria-label="Browse posts" className={postId ? 'inbox-on' : ''} />}>
+                <PostItems current={postId} onPick={setPost} />
+              </Menu>
+              <Button variant="ghost" size="sm" iconOnly icon={ShieldCheck} aria-label="Moderation rules" onClick={() => setRulesOpen(true)} />
+              <Button variant="ghost" size="sm" iconOnly icon={ListChecks} aria-label={selecting ? 'Stop selecting' : 'Select comments'} aria-pressed={selecting}
+                className={selecting ? 'inbox-on' : ''} onClick={() => { setSelecting(!selecting); setPicked([]) }} />
+              <Menu align="right" width={288} trigger={
+                <Button variant="ghost" size="sm" iconOnly icon={ListFilter} aria-label={active.length ? `Filters: ${active.map((a) => a.label).join(', ')}` : 'Filter comments'} className={active.length ? 'inbox-on' : ''} />
+              }>
+                <div className="cmt-filter">
+                  <Pick label="Network" value={f.network} onChange={(network) => setF({ ...f, network })} options={[['all', 'All networks'], ...NETWORK_IDS.map((n) => [n, NETWORKS[n].label])]} />
+                  <Pick label="Post or ad" value={f.post} onChange={(post) => setF({ ...f, post })}
+                    options={[['all', 'All posts and ads'], ...Object.entries(POSTS).map(([id, p]) => [id, `${NETWORKS[p.platform].label} ${p.kind} · ${postTitle(p)}`])]} />
+                  <Pick label="Assignee" value={f.assignee} onChange={(assignee) => setF({ ...f, assignee })}
+                    options={[['any', 'Anyone'], ['me', 'Me'], ['none', 'Unassigned'], ...AGENTS.filter((a) => a.name !== ME).map((a) => [a.name, a.name])]} />
+                  <Pick label="Label" value={f.label} onChange={(label) => setF({ ...f, label })} options={[['all', 'All labels'], ...LABELS.map((l) => [l.id, l.name])]} />
+                  <label className="cmt-check"><input type="checkbox" className="ez-checkbox" checked={f.unread} onChange={(e) => setF({ ...f, unread: e.target.checked })} />Unread only</label>
+                  <label className="cmt-check"><input type="checkbox" className="ez-checkbox" checked={f.negative} onChange={(e) => setF({ ...f, negative: e.target.checked })} />Negative only</label>
+                  {active.length > 0 && <div><Button size="sm" variant="ghost" onClick={() => setF(NO_FILTERS)}>Clear filters</Button></div>}
+                </div>
+              </Menu>
+            </span>
           </div>
           <Input icon={Search} placeholder="Search comments or posts" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search comments" />
-          <Segmented size="sm" value={view} onChange={(v) => { setView(v); setSelected(null) }} items={VIEWS} />
+          <Segmented size="sm" value={view} onChange={(v) => { setView(v); setSelected(null); setPicked([]) }} items={VIEWS} />
+          {active.length > 0 && (
+            <div className="inbox-filters">
+              {active.map((a) => <Tag key={a.key} className="cmt-ftag" onRemove={() => setF({ ...f, [a.key]: NO_FILTERS[a.key] })}>{a.label}</Tag>)}
+            </div>
+          )}
+          {selecting && (
+            <div className="cmt-bulk" role="toolbar" aria-label="Bulk actions">
+              <label className="cmt-check">
+                <input type="checkbox" className="ez-checkbox" aria-label="Select all comments in this view" checked={rows.length > 0 && pickedIds.length === rows.length}
+                  onChange={(e) => setPicked(e.target.checked ? rows.map((r) => r.id) : [])} />
+                <span className="ez-meta"><span className="ez-mono">{pickedIds.length}</span> selected</span>
+              </label>
+              <span className="grow" />
+              {pickedIds.length > 0 && (
+                <span className="inbox-list-tools">
+                  <Menu align="right" width={240} trigger={<Button variant="ghost" size="sm" iconOnly icon={UserPlus} aria-label="Assign selected" />}>
+                    <AssignItems onPick={(name) => bulk((c) => assignTo(c, name), `assigned to ${firstName(name)}`)} />
+                  </Menu>
+                  <Menu align="right" width={200} trigger={<Button variant="ghost" size="sm" iconOnly icon={TagIcon} aria-label="Label selected" />}>
+                    <LabelItems onPick={(id) => bulk((c) => addLabel(c, id), `labelled ${labelName(id)}`)} />
+                  </Menu>
+                  <Button variant="ghost" size="sm" iconOnly icon={CircleCheck} aria-label="Mark selected done" onClick={() => bulk((c) => setStatus(c, 'done'), 'marked done')} />
+                  <Button variant="ghost" size="sm" iconOnly icon={EyeOff} aria-label="Hide selected from public" onClick={() => bulk((c) => setHidden(c, true), 'hidden')} />
+                  <Button variant="ghost" size="sm" iconOnly icon={Trash2} aria-label="Delete selected" onClick={() => setConfirm(pickedIds)} />
+                </span>
+              )}
+            </div>
+          )}
         </div>
         <div className="inbox-list-scroll">
-          {rows.length === 0 && <Empty title="No comments">Nothing in this view.</Empty>}
-          {rows.map((c) => <CommentRow key={c.id} c={c} active={current?.id === c.id} onClick={() => setSelected(c.id)} />)}
+          {rows.length === 0 && <Empty title="No comments">{active.length || ql ? 'Nothing matches the search and filters.' : 'Nothing in this view.'}</Empty>}
+          {rows.map((c) => (
+            <CommentRow key={c.id} c={c} active={!postId && current?.id === c.id} onClick={() => open(c.id)} selecting={selecting}
+              picked={picked.includes(c.id)} onPick={(on) => setPicked((p) => (on ? [...p, c.id] : p.filter((id) => id !== c.id)))} />
+          ))}
         </div>
       </div>
 
-      {current
-        ? <CommentDetail key={current.id} c={current} update={update} remove={remove} />
-        : <div className="inbox-conv"><Empty title="No comment selected">Pick a comment from the list.</Empty></div>}
+      {postId
+        ? <PostView key={postId} postId={postId} items={items} onBack={() => { setParams({}); setOpened(!!selected) }} onPickPost={setPost} onOpenComment={open} />
+        : current
+          ? (
+            <CommentDetail key={current.id} c={current} update={update} panel={panel} onPanel={() => setPanel(!panel)} onBack={() => setOpened(false)}
+              onDelete={() => setConfirm([current.id])} onRules={() => setRulesOpen(true)} onRequest={() => setRequestFor(current.id)} onViewPost={() => setPost(current.post)} />
+          )
+          : <div className="inbox-conv"><Empty title="No comment selected">Pick a comment from the list.</Empty></div>}
+      {!postId && current && panel && <AuthorPanel key={current.author} c={current} items={items} notes={notes} onClose={() => setPanel(false)} onOpenComment={open} />}
+
+      <RulesDrawer open={rulesOpen} onClose={() => setRulesOpen(false)} rules={rules} items={items} />
+      {requestComment && <CreateRequestModal key={requestComment.id} c={requestComment} onClose={() => setRequestFor(null)} onCreate={createRequest} />}
+      <Modal open={!!confirm} onClose={() => setConfirm(null)} title={confirmOne || !confirm ? 'Delete comment?' : `Delete ${confirm.length} comments?`} width={420}
+        footer={<><Button onClick={() => setConfirm(null)}>Cancel</Button><Button variant="danger" icon={Trash2} onClick={() => remove(confirm)}>Delete</Button></>}>
+        {confirmOne
+          ? <p>This deletes {firstName(confirmOne.author)}'s comment on {NETWORKS[POSTS[confirmOne.post].platform].label} for everyone. It cannot be undone. To keep it visible only to the author, hide it instead.</p>
+          : <p>This deletes the selected comments on their networks for everyone. It cannot be undone. To keep them visible only to their authors, hide them instead.</p>}
+      </Modal>
     </div>
   )
 }
 
-function PlatformIcon({ id, size = 12 }) {
-  const I = PLATFORM[id].Icon
-  return <span className="ez-channel-badge" title={PLATFORM[id].label}><I size={size} /></span>
-}
-
-function CommentRow({ c, active, onClick }) {
+function CommentRow({ c, active, onClick, selecting, picked, onPick }) {
   const post = POSTS[c.post]
+  const replied = c.replies.some((r) => !r.note && !r.event)
   return (
-    <button type="button" className="ez-conv inbox-row" aria-current={active ? 'true' : undefined} onClick={onClick}>
-      <span className="inbox-row-av"><Avatar name={c.author} size={36} /><PlatformIcon id={post.platform} /></span>
-      <span className="inbox-row-body">
-        <span className="ez-conv__top"><span className="ez-conv__name">{c.author}</span><span className="ez-conv__time">{c.at}</span></span>
-        <span className="ez-conv__preview">{c.text}</span>
-        <span className="ez-conv__meta">
-          <ProductTag id={post.product} />
-          <span className="ez-meta">{post.kind === 'ad' ? 'Ad' : 'Post'}{c.replies.some((r) => !r.note && !r.event) ? ' · replied' : ''}</span>
-          {c.hidden && <Chip>{c.autoHidden ? 'Auto-hidden' : 'Hidden'}</Chip>}
+    <div className={cx('inbox-row-wrap', 'cmt-row', selecting && 'cmt-row--select')}>
+      {selecting && (
+        <label className="cmt-row-check">
+          <input type="checkbox" className="ez-checkbox" checked={picked} onChange={(e) => onPick(e.target.checked)} aria-label={`Select comment from ${c.author}`} />
+        </label>
+      )}
+      <button type="button" className={cx('ez-conv', 'inbox-row', c.unread && 'ez-conv--unread')} aria-current={active ? 'true' : undefined} onClick={onClick}>
+        <span className="inbox-row-av"><Avatar name={c.author} size={36} /><NetworkBadge id={post.platform} /></span>
+        <span className="inbox-row-body">
+          <span className="ez-conv__top"><span className="ez-conv__name">{c.author}</span><span className="ez-conv__time">{c.at}</span></span>
+          <span className="ez-conv__preview">{c.text}</span>
+          <span className="ez-conv__meta">
+            <ProductTag id={post.product} short />
+            <span className="ez-meta cmt-row-kind">{KIND_LABEL[post.kind]}{replied ? ' · replied' : ''}</span>
+            {c.negative && <Chip tone="bad">Negative</Chip>}
+            {c.hidden && c.status !== 'spam' && <Chip>{c.autoHidden ? 'Auto-hidden' : 'Hidden'}</Chip>}
+            {c.labels.slice(0, 1).map((l) => <span key={l} className="inbox-row-tag"># {labelName(l)}</span>)}
+            <span className="inbox-row-end">
+              {(c.viewing || c.replying) && <Eye size={14} strokeWidth={SW} className="inbox-icon" aria-label={`${c.viewing ?? c.replying} has this open`} />}
+              {c.assignee && <Avatar name={c.assignee} size={20} />}
+              {c.unread && <span className="ez-unread-dot" aria-label="Unread" />}
+            </span>
+          </span>
         </span>
-      </span>
-    </button>
+      </button>
+    </div>
   )
 }
 
-function CommentDetail({ c, update, remove }) {
+function CommentDetail({ c, update, panel, onPanel, onBack, onDelete, onRules, onRequest, onViewPost }) {
   const post = POSTS[c.post]
-  const P = PLATFORM[post.platform]
-  const [mode, setMode] = useState('public')
-  const [text, setText] = useState('')
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const privateUsed = c.replies.some((r) => r.private)
-
-  const send = () => {
-    const body = text.trim()
-    if (!body) return
-    if (mode === 'note') {
-      update(c.id, (x) => ({ ...x, replies: [...x.replies, { note: true, agent: ME, text: body, at: 'Just now' }] }))
-      return setText('')
-    }
-    // A private reply opens a real conversation in the inbox, linked from the comment.
-    const to = mode === 'private' ? addThread({
-      id: `cmt-${c.id}`, name: c.author, product: post.product, tag: 'visitor', channel: DM_CHANNEL[post.platform], snippet: body, online: false,
-      contact: { handle: c.handle ?? c.author, avatarName: c.author, tags: { [post.product]: ['visitor'] }, confidence: { level: 'Probable', how: `${P.label} profile` }, visitor: { pages: [], source: `${P.label} ${post.kind} comment`, ipCompany: '' } },
-      messages: [
-        { k: 'sys', vis: 'agent', icon: 'megaphone', text: `Started from a ${P.label} ${post.kind} comment: "${c.text}"`, at: 'Just now' },
-        { k: 'out', by: ME, text: body, at: 'Just now' },
-      ],
-    }) : null
-    update(c.id, (x) => ({
-      ...x, status: 'done',
-      replies: [...x.replies, { by: post.page, agent: ME, text: body, at: 'Just now', private: mode === 'private', to }],
-    }))
-    setText('')
-  }
-  const assign = (name) => update(c.id, (x) => ({ ...x, assignee: name, replies: [...x.replies, { event: true, text: name ? `Assigned to ${name} by ${ME}` : `Unassigned by ${ME}`, at: 'Just now' }] }))
+  const net = NETWORKS[post.platform]
+  const set = (fn) => update(c.id, fn)
 
   return (
     <div className="inbox-conv">
       <div className="inbox-conv-head">
+        <Button size="sm" variant="ghost" iconOnly icon={ArrowLeft} aria-label="Back to comments" className="inbox-back" onClick={onBack} />
         <div className="grow" style={{ minWidth: 0 }}>
-          <div className="row" style={{ gap: 10 }}><h2 className="ez-section-title truncate">{c.author}</h2>{c.status === 'done' && <Chip tone="ok">Done</Chip>}</div>
+          <div className="row cmt-head-title">
+            <h2 className="ez-section-title truncate">{c.author}</h2>
+            <StateChips c={c} />
+            <Collision c={c} />
+          </div>
           <div className="inbox-conv-sub">
             <ProductTag id={post.product} />
-            <span className="inbox-conv-ch"><P.Icon size={14} />{P.label} {post.kind === 'ad' ? 'ad' : 'post'} comment{c.handle && ` · ${c.handle}`}</span>
+            <span className="inbox-conv-ch"><NetworkIcon id={post.platform} />{net.label} {post.kind} comment{c.handle && ` · ${c.handle}`}</span>
             {c.hidden && <Chip>Hidden</Chip>}
+          </div>
+          <div className="cmt-labels">
+            {c.labels.map((l) => <Tag key={l} className="cmt-ftag" onRemove={() => set((x) => toggleLabel(x, l))}>{labelName(l)}</Tag>)}
+            <Menu width={200} trigger={<button type="button" className="inbox-addtag"><Plus size={12} strokeWidth={SW} aria-hidden="true" />Label</button>}>
+              <LabelItems current={c.labels} onPick={(id) => set((x) => toggleLabel(x, id))} />
+            </Menu>
           </div>
         </div>
         <div className="inbox-conv-actions">
           <Menu align="right" width={240} trigger={
             <Button size="sm" className="inbox-assign" aria-label={c.assignee ? `Assigned to ${c.assignee}. Reassign` : 'Assign'}>
-              {c.assignee ? <Avatar name={c.assignee} size={20} /> : <UserPlus strokeWidth={1.8} aria-hidden="true" />}
+              {c.assignee ? <Avatar name={c.assignee} size={20} /> : <UserPlus strokeWidth={SW} aria-hidden="true" />}
               <span className="inbox-hide-sm">{c.assignee ? c.assignee.split(' ')[0] : 'Assign'}</span>
             </Button>
           }>
-            <MenuLabel>Assign to</MenuLabel>
-            {AGENTS.map((m) => (
-              <MenuItem key={m.name} onClick={() => assign(m.name)} right={c.assignee === m.name ? <Check size={14} strokeWidth={1.8} /> : null}>
-                <span className="row"><Avatar name={m.name} size={24} presence={m.status} />{m.name}</span>
-              </MenuItem>
-            ))}
-            {c.assignee && <><MenuSep /><MenuItem icon={UserX} onClick={() => assign(null)}>Unassign</MenuItem></>}
+            <AssignItems current={c.assignee ?? null} onPick={(name) => set((x) => assignTo(x, name))} />
           </Menu>
           <Button size="sm" variant="ghost" iconOnly icon={ThumbsUp} aria-label={c.liked ? 'Unlike' : 'Like'}
-            className={c.liked ? 'inbox-on inbox-liked' : ''} onClick={() => update(c.id, (x) => ({ ...x, liked: !x.liked }))} />
-          <Button size="sm" variant="ghost" iconOnly icon={c.hidden ? Eye : EyeOff} aria-label={c.hidden ? 'Unhide' : 'Hide from public'}
-            onClick={() => update(c.id, (x) => ({ ...x, hidden: !x.hidden, autoHidden: null }))} />
-          <Button size="sm" variant="ghost" iconOnly icon={Trash2} aria-label={`Delete on ${P.label}`} onClick={() => setConfirmDelete(true)} />
-          {c.status === 'done'
-            ? <Button size="sm" icon={RotateCcw} onClick={() => update(c.id, (x) => ({ ...x, status: 'open' }))}>Reopen</Button>
-            : <Button size="sm" variant="primary" icon={CircleCheck} onClick={() => update(c.id, (x) => ({ ...x, status: 'done' }))}>Mark done</Button>}
+            className={c.liked ? 'inbox-on inbox-liked' : ''} onClick={() => set((x) => ({ ...x, liked: !x.liked }))} />
+          <Button size="sm" variant="ghost" iconOnly icon={c.hidden ? Eye : EyeOff} aria-label={c.hidden ? 'Unhide' : 'Hide from public'} onClick={() => set((x) => setHidden(x, !x.hidden))} />
+          <Button size="sm" variant="ghost" iconOnly icon={Flag} aria-label={c.status === 'followup' ? 'Remove follow up' : 'Mark for follow up'} aria-pressed={c.status === 'followup'}
+            className={c.status === 'followup' ? 'inbox-on' : ''} onClick={() => set((x) => setStatus(x, x.status === 'followup' ? 'open' : 'followup'))} />
+          <Button size="sm" variant="ghost" iconOnly icon={Ban} aria-label={c.status === 'spam' ? 'Not spam' : 'Mark as spam'} aria-pressed={c.status === 'spam'}
+            className={c.status === 'spam' ? 'inbox-on' : ''} onClick={() => set((x) => setStatus(x, x.status === 'spam' ? 'open' : 'spam'))} />
+          <Menu align="right" width={248} trigger={<Button size="sm" variant="ghost" iconOnly icon={Ellipsis} aria-label="More actions" />}>
+            {c.request
+              ? <Link to={`/tickets/all-open?id=${c.request}`} className="ez-menu__item menu-item"><Ticket strokeWidth={SW} aria-hidden="true" /><span className="grow">Open request #{c.request}</span></Link>
+              : <MenuItem icon={Ticket} onClick={onRequest}>Create request</MenuItem>}
+            <MenuItem icon={MessagesSquare} onClick={onViewPost}>View all comments on this {post.kind}</MenuItem>
+            <MenuItem icon={MailOpen} onClick={() => set((x) => ({ ...x, unread: true }))}>Mark as unread</MenuItem>
+            <MenuItem icon={c.negative ? Smile : Frown} onClick={() => set((x) => ({ ...x, negative: !x.negative }))}>{c.negative ? 'Remove negative flag' : 'Flag as negative'}</MenuItem>
+            <MenuSep />
+            <MenuItem icon={Trash2} danger onClick={onDelete}>Delete on {net.label}</MenuItem>
+          </Menu>
+          <Button size="sm" variant="ghost" iconOnly icon={PanelRight} aria-label={panel ? 'Hide author panel' : 'Show author panel'} aria-pressed={panel}
+            className={panel ? 'inbox-on' : ''} onClick={onPanel} />
+          {c.status === 'open'
+            ? <Button size="sm" variant="primary" icon={CircleCheck} onClick={() => set((x) => setStatus(x, 'done'))}>Mark done</Button>
+            : <Button size="sm" icon={RotateCcw} onClick={() => set((x) => setStatus(x, 'open'))}>Reopen</Button>}
         </div>
       </div>
 
+      {c.replying && (
+        <div className="inbox-banner">
+          <Avatar name={c.replying} size={24} />
+          <span className="grow"><b>{c.replying}</b> is writing a reply to this comment. Wait for it, so {firstName(c.author)} is not answered twice.</span>
+        </div>
+      )}
       {c.autoHidden && c.hidden && (
         <div className="inbox-banner inbox-banner-warn">
-          <ShieldAlert size={16} strokeWidth={1.8} className="inbox-warn" aria-hidden="true" />
-          <span className="grow">Auto-hidden by rule <b>{c.autoHidden}</b>. Only the author and their friends can still see it. <Link to="/settings/channels" className="inbox-syslink">Edit auto-hide rules</Link></span>
-          <Button size="sm" onClick={() => update(c.id, (x) => ({ ...x, hidden: false, autoHidden: null }))}>Unhide</Button>
+          <ShieldAlert size={16} strokeWidth={SW} className="inbox-warn" aria-hidden="true" />
+          <span className="grow">Auto-hidden by rule <b>{c.autoHidden}</b>. Only the author and their friends can still see it. <button type="button" className="inbox-syslink" onClick={onRules}>Edit moderation rules</button></span>
+          <Button size="sm" onClick={() => set((x) => setHidden(x, false))}>Unhide</Button>
         </div>
       )}
 
       <div className="ez-thread inbox-msgs">
-        <div className="inbox-post">
-          <div className="inbox-post-thumb"><Image size={24} strokeWidth={1.8} aria-hidden="true" /></div>
-          <div className="grow" style={{ minWidth: 0 }}>
-            <div className="row" style={{ gap: 6 }}>
-              <span className="ez-row-title">{post.page}</span>
-              {post.kind === 'ad' && <Chip>Sponsored</Chip>}
-              <span className="ez-meta ez-mono">{post.at}</span>
-            </div>
-            <p style={{ marginTop: 4 }}>{post.caption}</p>
-            <div className="row ez-meta" style={{ marginTop: 8, gap: 8 }}>
-              <span>{post.stats}</span>
-              {post.campaign && <span>· Campaign: {post.campaign}</span>}
-              <span className="grow" />
-              <a className="row inbox-syslink" style={{ gap: 4 }} href={post.platform === 'facebook' ? 'https://www.facebook.com/' : 'https://www.instagram.com/'} target="_blank" rel="noreferrer"><ExternalLink size={14} strokeWidth={1.8} aria-hidden="true" />View on {P.label}</a>
-            </div>
-          </div>
-        </div>
-
-        <div className={cx('inbox-cmt', c.hidden && 'hidden')}>
-          <Avatar name={c.author} size={28} />
-          <div className="grow" style={{ minWidth: 0 }}>
-            <div className="inbox-cmt-body">
-              <div className="ez-row-title">{c.author}</div>
-              <div>{c.text}</div>
-            </div>
-            <div className="ez-meta inbox-cmt-meta">
-              <span className="ez-mono">{c.at}</span>{c.liked && <> · <span className="inbox-acc">Liked by {post.page}</span></>}{c.hidden && ' · Hidden from public'}
-            </div>
-            {c.replies.map((r, i) => (
-              r.event ? <div key={i} className="ez-event inbox-event inbox-cmt-private"><UserPlus strokeWidth={1.8} aria-hidden="true" /><span>{r.text}</span><span className="inbox-event-meta">· Team only · <span className="ez-mono">{r.at}</span></span></div>
-              : r.note ? (
-                <div key={i} className="ez-note inbox-cmt-note">
-                  <div className="ez-note__label"><Lock strokeWidth={1.8} aria-hidden="true" />Internal note</div>
-                  <div className="inbox-text">{r.text}</div>
-                  <div className="ez-bubble__meta">{r.agent} · <span className="ez-mono">{r.at}</span></div>
-                </div>
-              )
-              : r.private
-                ? <div key={i} className="ez-event inbox-event inbox-cmt-private"><Lock strokeWidth={1.8} aria-hidden="true" /><span>Private reply sent in {DM[post.platform]} by {r.agent}: "{r.text}"</span><span className="inbox-event-meta">· {r.to ? <Link to={r.to} className="inbox-syslink">Continues in the inbox</Link> : 'continues in the inbox'} · <span className="ez-mono">{r.at}</span></span></div>
-                : (
-                  <div key={i} className="inbox-cmt inbox-cmt-reply">
-                    <Avatar name={post.page.replace('@', '')} size={22} />
-                    <div className="grow" style={{ minWidth: 0 }}>
-                      <div className="inbox-cmt-body"><div className="ez-row-title">{post.page}</div><div>{r.text}</div></div>
-                      <div className="ez-meta inbox-cmt-meta"><span className="ez-mono">{r.at}</span> · by {r.agent}</div>
-                    </div>
-                  </div>
-                )
-            ))}
-          </div>
-        </div>
+        <PostCard post={post} onViewAll={onViewPost} />
+        <CommentThread c={c} post={post} onAuthor={panel ? undefined : onPanel} />
       </div>
 
       <div className="inbox-composer-wrap">
-        <div className={cx('ez-composer', mode === 'note' && 'ez-composer--note')}>
-          <div className="ez-composer__head">
-            <div className="ez-chip-tabs" role="tablist" aria-label="Reply mode">
-              <button type="button" role="tab" className="ez-chip-tab" aria-selected={mode === 'public'} onClick={() => setMode('public')}>Reply publicly</button>
-              <button type="button" role="tab" className="ez-chip-tab" aria-selected={mode === 'private'} onClick={() => setMode('private')}>Reply privately</button>
-              <button type="button" role="tab" className="ez-chip-tab" aria-selected={mode === 'note'} onClick={() => setMode('note')}>Note</button>
-            </div>
-            <span className="grow" />
-            {mode === 'note' && <span className="ez-note__label inbox-hide-sm"><Lock strokeWidth={1.8} aria-hidden="true" />Only your team sees notes</span>}
-          </div>
-          {mode === 'private' && privateUsed
-            ? <div className="ez-composer__input inbox-ta-blocked ez-meta">A private reply was already sent for this comment. Continue in the {DM[post.platform]} conversation.</div>
-            : (
-              <textarea className="ez-composer__input" rows={3} aria-label="Reply" value={text} onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }}
-                placeholder={mode === 'note' ? 'Note for the team about this comment.' : mode === 'public' ? `Reply as ${post.page}. Everyone can see it.` : `Message ${firstName(c.author)} in ${DM[post.platform]}.`} />
-            )}
-          <div className="ez-composer__tools">
-            <span className="ez-meta inbox-hint">
-              {mode === 'note' ? 'Not posted anywhere'
-                : mode === 'public'
-                ? `Posted under the comment on ${P.label}`
-                : `One private reply per comment, within 7 days. Opens a ${DM[post.platform]} conversation.`}
-            </span>
-            <span className="grow" />
-            <Button size="sm" variant="primary" icon={mode === 'note' ? Lock : Send} onClick={send} disabled={!text.trim() || (mode === 'private' && privateUsed)}>
-              {mode === 'note' ? 'Add note' : mode === 'public' ? 'Reply' : 'Send privately'}
-            </Button>
-          </div>
-        </div>
+        <ReplyBox c={c} post={post} onSend={(mode, body) => { update(c.id, (x) => x); sendReply(c.id, mode, body) }} />
       </div>
-
-      <Modal open={confirmDelete} onClose={() => setConfirmDelete(false)} title="Delete comment?" width={420}
-        footer={<><Button onClick={() => setConfirmDelete(false)}>Cancel</Button><Button variant="danger" icon={Trash2} onClick={() => { setConfirmDelete(false); remove(c.id) }}>Delete</Button></>}>
-        <p>This deletes {firstName(c.author)}'s comment on {P.label} for everyone. It cannot be undone. To keep it visible only to the author, hide it instead.</p>
-      </Modal>
     </div>
   )
 }

@@ -160,3 +160,37 @@
 .team-ack { width: 150px; }
 .team-ack .ez-mono { text-align: right; }
 .team-missing { padding: var(--space-1) 0; }
+
+/* links inside sentences (card, request and incident ids, the staff tracker) */
+.team-idlink { color: var(--text-link); padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.team-idlink:hover { text-decoration: underline; }
+.team-idlink:focus-visible { outline: none; box-shadow: var(--shadow-focus); border-radius: var(--radius-xs); }
+
+/* announcements drawer, onboarding templates, goals */
+.team-ann-actions { margin-top: var(--space-3); gap: var(--space-2); }
+.team-tpl-step { gap: var(--space-2); }
+.team-goal-actions { gap: var(--space-2); margin-top: var(--space-2); }
+.team-linkwrap { gap: var(--space-1); }
+.team-linkwrap .team-linkrow { min-width: 0; }
+.team-check .vela-iconbtn { opacity: 0; }
+.team-check:hover .vela-iconbtn, .team-check .vela-iconbtn:focus-visible { opacity: 1; }
+@media (hover: none) { .team-check .vela-iconbtn { opacity: 1; } }
+
+/* phone: the leave month keeps readable columns and scrolls sideways; toolbars stack */
+.team-cal-scroll { overflow-x: auto; }
+@media (max-width: 760px) {
+  .team-cal { min-width: 640px; }
+  .team-tpl-step { flex-wrap: wrap; }
+  .team-ack { width: 110px; }
+  .team-swap-steps { border-left: 0; padding-left: 0; }
+}
+.team-w-80 { width: 80px; flex: none; }
+.team-blk--drag { cursor: grab; }
+.team-blk--drag:active { cursor: grabbing; }
+.team-sched-cell.team-drop { background: var(--color-primary-subtle); box-shadow: inset 0 0 0 2px var(--color-primary); }
+.team-cal-d.team-cal-off { background: var(--surface-page); }
+.team-cal-hol { background: var(--surface-sunken); color: var(--text-body); }
+.team-thread-note { width: auto; margin: 0 var(--space-5) var(--space-3) 52px; gap: var(--space-1); }
+.team-goal-update { padding: var(--space-2-5) var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); margin-top: var(--space-3); }
+.team-goal-sub { padding-left: var(--space-4); }
+.team-rule-select { width: auto; flex: none; }

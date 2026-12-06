@@ -3,23 +3,27 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Plus, Sparkles, Video, Megaphone, ListFilter, Check, ArrowUpRight, RefreshCw, CalendarClock, Send,
   SquareKanban, Ticket, Smile, Reply, Bug, CircleCheck, Handshake, PhoneCall, Trophy, TriangleAlert, UsersRound,
-  Hourglass, ClipboardList, ListChecks, StickyNote, AlarmClock,
+  Inbox, ClipboardList, ListChecks, StickyNote, AlarmClock, UserCheck, Repeat, Layers,
 } from 'lucide-react'
 import TaskPanel, { openLabel } from './TaskPanel'
 import { PageHeader, Button, Chip, KpiRow, Panel, Tabs, Menu, MenuItem, MenuLabel, MenuSep, Avatar, AvatarStack, Empty, Modal, cx } from '../../components/ui'
-import { TYPES, PLAN, ANNOUNCEMENTS } from './data'
-import { eventsOn } from './calData'
+import { TYPES } from './data'
+import { useFocus, regenerateFocus } from './plan'
+import { completeTask, bucketOf, parseQuick, repeats } from './taskLogic'
+import { AiSource, AiOut, runAi, planningOn } from './ai'
+import { eventsOn, joinHref } from './calData'
+import { useAllEvents as useEvents } from '../../data/calendarStore'
+import { DEMO } from '../../data/clock'
+import { toast as showToast, toastUndo } from '../settings/toast'
+import { useAnnouncements, myAnnouncements, acknowledge, useSwaps, useLeave } from '../team/store'
 
-// Today's meetings from the main calendar (same source as My calendar and Work → Calendar).
-const MEETINGS_TODAY = eventsOn('2026-11-17').filter((e) => e.kind === 'meeting')
-const NOW_MIN = 10 * 60 + 40 // demo "now", matches the calendars' now-line
+const NOW_MIN = DEMO.minutes // the one demo clock, matches the calendars' now-line
 const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 import { TaskFields, emptyTask, saveTask, TYPE_ICON } from './TaskForm'
-import { useTasks, addTask, toggleTask, setTaskDone, claimTask, unclaimTask, isMine, isTeam, teamOf, assigneeLabel, TODAY_KEY } from '../../data/tasks'
+import { useTasks, addTask, setTaskDone, claimTask, unclaimTask, isMine, isTeam, teamOf, assigneeLabel, myTeam, TODAY_KEY } from '../../data/tasks'
 import { useBlocks, setBlocks } from './calData'
 import { ROLES, MY_ROLE, myTeamLabel, usePreviewRole, setPreviewRole } from './role'
 import { ceil15 } from './dates'
-import { useToast } from '../projects/toast'
 import { ME } from '../../data/mock'
 
 const SW = 1.8
@@ -31,6 +35,7 @@ const BUCKETS = [
   { id: 'done', label: 'Done' },
 ]
 const ASSIGNED = 'assigned' // source filter: tasks I gave to other people or teams
+const QUEUE = 'queue' // team queue: whole-team tasks anyone in the team can claim, and who claimed them
 const DAY_MS = 86400000
 const TODAY = new Date(`${TODAY_KEY}T00:00`)
 
@@ -43,7 +48,7 @@ const doneLabel = (at) => {
 const within30 = (at) => at && TODAY - new Date(`${at.slice(0, 10)}T00:00`) <= 30 * DAY_MS
 
 /** The three numbers at the top depend on the role. Values match the rest of the demo. */
-function kpisFor(role, dueToday) {
+function kpisFor(role, dueToday, waiting) {
   switch (role) {
     case 'developer': return [
       { label: 'Cards in progress', icon: SquareKanban, value: '4', delta: '2 in review', trend: 'up' },
@@ -58,10 +63,10 @@ function kpisFor(role, dueToday) {
     case 'manager': return [
       { label: 'Team CSAT', icon: Smile, value: '94%', delta: '+1 pt', trend: 'up' },
       { label: 'SLA breaches today', icon: TriangleAlert, value: '1', delta: '1 more at risk', trend: 'down' },
-      { label: 'People on shift', icon: UsersRound, value: '6', delta: 'Evening joins 14:00' },
+      { label: 'Approvals waiting', icon: UserCheck, value: String(waiting.swaps + waiting.leave), delta: `${waiting.swaps} swap · ${waiting.leave} leave` },
     ]
     case 'shift': return [
-      { label: 'Shift time left', icon: Hourglass, value: '6h 20m', delta: 'Ends 17:00' },
+      { label: 'Backlog threads', icon: Inbox, value: '14', delta: 'Next check 14:00' },
       { label: 'Handover items', icon: ClipboardList, value: '3', delta: '1 urgent', trend: 'down' },
       { label: 'Tasks due today', icon: ListChecks, value: String(dueToday), delta: '1 SLA at 11:05', trend: 'down' },
     ]
@@ -83,56 +88,76 @@ export default function MyWork() {
   const role = preview ?? MY_ROLE
   const [params, setParams] = useSearchParams()
   const [bucket, setBucket] = useState('today')
-  const [type, setType] = useState(params.get('view') === ASSIGNED ? ASSIGNED : 'all')
+  const [type, setType] = useState(() => [ASSIGNED, QUEUE].includes(params.get('view')) ? params.get('view') : 'all')
+  const focus = useFocus()
+  const [aiOut, setAiOut] = useState(false)
   const [draft, setDraft] = useState('')
-  const [acked, setAcked] = useState(() => Object.fromEntries(ANNOUNCEMENTS.filter((a) => a.acked).map((a) => [a.id, true])))
+  const announcements = myAnnouncements(useAnnouncements()).slice(0, 3)
+  // Today's meetings from the shared calendar store (same source as My calendar and Work › Calendar).
+  const events = useEvents()
+  const waiting = { swaps: useSwaps().filter((x) => x.status === 'pending' && x.accepted && !x.mine).length, leave: useLeave().filter((x) => x.status === 'pending' && !x.mine).length }
+  const meetingsToday = eventsOn(DEMO.dateKey, events).filter((e) => e.kind === 'meeting')
   const [adding, setAdding] = useState(false)
   const [form, setForm] = useState(() => emptyTask())
   const [openId, setOpenId] = useState(null) // task panel
-  const [toast, show] = useToast()
+  const show = (text, action) => showToast(text, action)
   const inputRef = useRef(null)
   const navigate = useNavigate()
 
   // Top bar › Create › Task opens My work on the new task's tab (?tab=), and on "Assigned by me" (?view=assigned)
   // when it went to someone else.
   useEffect(() => {
-    const view = params.get('view'), tab = params.get('tab')
-    if (!view && !tab) return
-    setType(view === ASSIGNED ? ASSIGNED : 'all')
+    const view = params.get('view'), tab = params.get('tab'), task = params.get('task')
+    if (!view && !tab && !task) return
+    if (task) setOpenId(task) // ?task=<id> opens the task panel (search results link here)
+    if (view || tab) setType([ASSIGNED, QUEUE].includes(view) ? view : 'all')
     if (BUCKETS.some((b) => b.id === tab)) setBucket(tab)
     setParams({}, { replace: true })
   }, [params, setParams])
 
-  // Quick capture: Ctrl/Cmd + T focuses the add-task field.
+  // Quick capture: press T (outside a text field) to focus the add-task field. Browsers keep Ctrl/Cmd + T for a new tab.
   useEffect(() => {
-    const h = (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 't') { e.preventDefault(); inputRef.current?.focus() } }
+    const h = (e) => {
+      if (e.key.toLowerCase() !== 't' || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.target.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
+      e.preventDefault(); inputRef.current?.focus()
+    }
     document.addEventListener('keydown', h)
     return () => document.removeEventListener('keydown', h)
   }, [])
 
   const outgoing = (t) => t.assignedBy === ME.name && t.assignee !== ME.name
-  const base = type === ASSIGNED ? tasks.filter(outgoing) : tasks.filter((t) => isMine(t) && (type === 'all' || t.type === type))
+  const inQueue = (t) => (isTeam(t.assignee) && t.mode === 'claim') || !!t.claimedFrom
+  const base = type === ASSIGNED ? tasks.filter(outgoing) : type === QUEUE ? tasks.filter(inQueue) : tasks.filter((t) => isMine(t) && (type === 'all' || t.type === type))
   const list = bucket === 'done'
     ? base.filter((t) => t.done && within30(t.doneAt)).sort((a, b) => b.doneAt.localeCompare(a.doneAt))
-    : base.filter((t) => !t.done && t.bucket === bucket)
+    : base.filter((t) => !t.done && bucketOf(t) === bucket)
   const mine = tasks.filter(isMine)
   const doneToday = mine.filter((t) => t.done && t.doneAt?.startsWith(TODAY_KEY)).length
-  const dueToday = mine.filter((t) => !t.done && t.bucket === 'today').length
+  const dueToday = mine.filter((t) => !t.done && bucketOf(t) === 'today').length
 
   const tick = (t) => {
     if (t.done) { setTaskDone(t.id, false); return }
-    if (isTeam(t.assignee)) claimTask(t.id)
-    toggleTask(t.id)
-    show('Moved to Done', { label: 'Undo', onClick: () => setTaskDone(t.id, false) })
+    completeTask(t)
   }
   const claim = (t) => {
     claimTask(t.id)
     show(`Claimed from the ${teamOf(t.assignee)} team · it's yours now`, { label: 'Undo', onClick: () => unclaimTask(t.id) })
   }
+  // Quick capture understands dates, times, priority (p1–p4), repeats and @first-name: "Call Yuki tomorrow 3pm p1".
+  const quick = draft.trim() ? parseQuick(draft) : null
   const add = () => {
-    if (!draft.trim()) return
-    addTask({ title: draft.trim(), source: 'Manual task · just added' })
-    setDraft(''); setBucket('today')
+    if (!quick?.title) return
+    const t = addTask({
+      title: quick.title, source: 'Manual task · just added',
+      ...(quick.date && { bucket: quick.bucket, due: quick.due, dueDate: quick.date, dueTime: quick.time ?? undefined }),
+      ...(quick.priority && { priority: quick.priority, flag: quick.priority === 'Urgent' ? 'bad' : quick.priority === 'High' ? 'warn' : undefined }),
+      ...(quick.repeat && { repeat: quick.repeat }),
+      ...(quick.assignee && quick.assignee !== ME.name && { assignee: quick.assignee }),
+    })
+    setDraft('')
+    if (t.assignee !== ME.name) show(`Assigned to ${t.assignee}`, { label: 'View', onClick: () => { setType(ASSIGNED); setBucket(t.bucket) } })
+    else setBucket(t.bucket)
   }
   const openAdd = () => { setForm(emptyTask(draft.trim())); setAdding(true) }
   const save = () => {
@@ -143,8 +168,14 @@ export default function MyWork() {
     if (message) show(message, forMe ? undefined : { label: 'View', onClick: () => { setType(ASSIGNED); setBucket(task.bucket) } })
   }
 
-  // "Focus on these 3" → blocks on My calendar today, at the suggested times.
-  const planTasks = PLAN.map((p) => ({ ...p, task: tasks.find((x) => x.id === p.id) }))
+  // "Focus on these 3" → blocks on My calendar today, at the suggested times. Regenerate builds a new plan (1 AI credit).
+  const regenerate = () => {
+    if (!runAi()) { setAiOut(true); return }
+    setAiOut(false)
+    const n = regenerateFocus()
+    show(n ? 'New plan made from your tasks, meetings and shift' : 'Nothing left to plan today')
+  }
+  const planTasks = focus.items.map((p) => ({ ...p, task: tasks.find((x) => x.id === p.id) })).filter((p) => p.task) // a deleted task leaves the plan
   const focusAdded = blocks.some((b) => b.uid.startsWith(FOCUS))
   const addFocus = () => {
     setBlocks((bs) => [
@@ -156,7 +187,7 @@ export default function MyWork() {
   const undoFocus = () => setBlocks((bs) => bs.filter((b) => !b.uid.startsWith(FOCUS)))
 
   const check = <Check size={16} strokeWidth={SW} aria-hidden="true" />
-  const filterLabel = type === 'all' ? 'All sources' : type === ASSIGNED ? 'Assigned by me' : TYPES[type].label
+  const filterLabel = type === 'all' ? 'All sources' : type === ASSIGNED ? 'Assigned by me' : type === QUEUE ? 'Team queue' : TYPES[type].label
   const teamLabel = preview ? ROLES[preview].team : myTeamLabel()
 
   return (
@@ -176,7 +207,7 @@ export default function MyWork() {
         </form>
       </Modal>
 
-      <KpiRow items={kpisFor(role, dueToday)} />
+      <KpiRow items={kpisFor(role, dueToday, waiting)} />
 
       <div className="grid g21">
         <Panel pad={false} title="My work" actions={
@@ -190,31 +221,41 @@ export default function MyWork() {
               ))}
               <MenuSep />
               <MenuItem icon={Send} onClick={() => setType(ASSIGNED)} right={type === ASSIGNED ? check : null}>Assigned by me</MenuItem>
+              <MenuItem icon={Layers} onClick={() => setType(QUEUE)} right={type === QUEUE ? check : null}>Team queue</MenuItem>
             </Menu>
           </>
         }>
           <div className="home-tabs">
             <Tabs value={bucket} onChange={setBucket} items={BUCKETS} />
           </div>
-          {type !== ASSIGNED && bucket !== 'done' && (
+          {type !== ASSIGNED && type !== QUEUE && bucket !== 'done' && (
             <div className="home-capture">
               <Plus size={16} strokeWidth={SW} aria-hidden="true" />
               <input ref={inputRef} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()}
-                placeholder="Add a task for today" aria-label="Quick capture" />
-              {draft ? <Button size="sm" onClick={add}>Add</Button> : <kbd className="ez-kbd">Ctrl T</kbd>}
+                placeholder="Add a task: “Call Yuki tomorrow 3pm p1”" aria-label="Quick capture" aria-describedby="home-quick-hint" />
+              {draft ? <Button size="sm" onClick={add} disabled={!quick?.title}>Add task</Button> : <kbd className="ez-kbd home-kbd-hint" title="Press T to add a task">T</kbd>}
             </div>
           )}
+          {quick && quick.chips.length > 0 && type !== ASSIGNED && type !== QUEUE && bucket !== 'done' && (
+            <div className="home-quick" id="home-quick-hint" aria-live="polite">
+              <span className="xs muted">Will add</span>
+              {quick.chips.map((c) => <Chip key={c}>{c}</Chip>)}
+            </div>
+          )}
+          {type === QUEUE && <p className="xs muted home-queue-note">Tasks sent to a whole team. Anyone in that team can claim one; claimed tasks stay here with the person who took them.</p>}
           {list.length === 0 && (
             bucket === 'done'
-              ? <Empty icon={Check} title="Nothing done yet">Tasks you tick off show here for 30 days.</Empty>
-              : <Empty icon={Check} title="Nothing here">{type === ASSIGNED ? 'You have not given anyone a task for this list.' : 'You are clear for this list.'}</Empty>
+              ? <Empty icon={Check} title="Nothing done yet" action={<Button onClick={() => setBucket('today')}>Show today</Button>}>Tasks you tick off show here for 30 days.</Empty>
+              : <Empty icon={Check} title={type === ASSIGNED ? 'Nothing assigned' : 'All clear'} action={<Button icon={Plus} onClick={openAdd}>Add task</Button>}>{type === ASSIGNED ? 'You have not given anyone a task for this list.' : 'You have no open tasks in this list.'}</Empty>
           )}
           {list.map((i) => {
             const Icon = TYPE_ICON[i.type]
-            const out = type === ASSIGNED
+            const out = type === ASSIGNED || (type === QUEUE && !isMine(i))
             const team = isTeam(i.assignee) && i.mode === 'claim'
-            const late = !i.done && (i.flag === 'bad' || i.bucket === 'overdue')
-            const who = out ? assigneeLabel(i.assignee) : team ? `${teamOf(i.assignee)} team · claim` : null
+            const late = !i.done && (i.flag === 'bad' || bucketOf(i) === 'overdue')
+            const who = type === QUEUE
+              ? (team ? `${teamOf(i.assignee)} team · not claimed` : `Claimed by ${i.assignee === ME.name ? 'you' : i.assignee}`)
+              : out ? assigneeLabel(i.assignee) : team ? `${teamOf(i.assignee)} team · claim` : null
             return (
               <div key={i.id} className={cx('ez-row', 'home-item', i.done && bucket !== 'done' && 'done', bucket === 'done' && 'home-item--done')}>
                 {out
@@ -231,6 +272,7 @@ export default function MyWork() {
                   <button type="button" className="ez-row-title home-title-link" aria-haspopup="dialog" onClick={() => setOpenId(i.id)}>{i.title}</button>
                   <div className="ez-meta truncate"><span className="sr-only">{TYPES[i.type].label} · </span>{who ? `${who} · ` : ''}{i.source}</div>
                 </div>
+                {repeats(i) && !i.done && <span className="home-note-ic" title={i.repeat} role="img" aria-label={i.repeat}><Repeat size={14} strokeWidth={SW} aria-hidden="true" /></span>}
                 {i.remind && !i.done && <span className="home-note-ic" title={`Reminder: ${i.remind}`} role="img" aria-label={`Reminder: ${i.remind}`}><AlarmClock size={14} strokeWidth={SW} aria-hidden="true" /></span>}
                 {i.note && <span className="home-note-ic" title="Has notes" role="img" aria-label="Has notes"><StickyNote size={14} strokeWidth={SW} aria-hidden="true" /></span>}
                 <span className={cx('ez-row__time', bucket !== 'done' && late && 'ez-row__time--late', bucket !== 'done' && !late && i.flag === 'warn' && 'home-due--warn')}>
@@ -238,7 +280,7 @@ export default function MyWork() {
                 </span>
                 <span className="home-row-actions">
                   {bucket === 'done' && !out && <Button size="sm" variant="ghost" onClick={() => setTaskDone(i.id, false)}>Undo</Button>}
-                  {bucket !== 'done' && !out && team && <Button size="sm" onClick={() => claim(i)}>Claim</Button>}
+                  {bucket !== 'done' && team && teamOf(i.assignee) === myTeam() && <Button size="sm" onClick={() => claim(i)}>Claim</Button>}
                   {i.href
                     ? <Button size="sm" variant="ghost" iconOnly icon={ArrowUpRight} aria-label={`${openLabel(i.href)}: ${i.source.split(' · ')[0]}`} title={`${openLabel(i.href)} · ${i.source.split(' · ')[0]}`} className="home-open" onClick={() => navigate(i.href)} />
                     : <span className="home-open-none" aria-hidden />}
@@ -250,8 +292,10 @@ export default function MyWork() {
 
         <div className="stack home-side">
           <Panel title={<span className="row"><Sparkles size={16} strokeWidth={SW} className="home-acc" aria-hidden="true" />Focus on these 3</span>}
-            actions={<Button size="sm" variant="ghost" iconOnly icon={RefreshCw} aria-label="Regenerate plan" onClick={() => show('Plan checked · these 3 still matter most')} />}>
-            <p className="xs muted home-plan-note">Based on due dates, SLAs, meetings and your shift hours.</p>
+            actions={planningOn() && <Button size="sm" variant="ghost" iconOnly icon={RefreshCw} aria-label="Regenerate plan" title="Regenerate plan (1 AI credit)" onClick={regenerate} />}>
+            <p className="xs muted home-plan-note">Made at {focus.madeAt} from due dates, SLAs, meetings and your shift hours.</p>
+            {aiOut && <AiOut className="home-plan-out" />}
+            {planTasks.length === 0 && <p className="small muted">Nothing in this plan right now. Regenerate it to plan what is left.</p>}
             <ol className="home-plan">
               {planTasks.map(({ id, when, why, task }) => (
                 <li key={id} className={task?.done ? 'done' : ''}>
@@ -266,11 +310,12 @@ export default function MyWork() {
                 : <Button size="sm" icon={CalendarClock} onClick={addFocus}>Add to my calendar</Button>}
               <Link to="/home/calendar">Open my calendar</Link>
             </div>
+            <AiSource className="home-plan-src" />
           </Panel>
 
           <Panel title="Meetings today" pad={false}>
-            {MEETINGS_TODAY.length === 0 && <Empty icon={Video} title="No meetings today">Your calendar is clear.</Empty>}
-            {MEETINGS_TODAY.map((m) => (
+            {meetingsToday.length === 0 && <Empty icon={Video} title="No meetings today" action={<Button onClick={() => navigate('/home/calendar')}>Open my calendar</Button>}>Your calendar is clear.</Empty>}
+            {meetingsToday.map((m) => (
               <div key={m.id} className="home-meet">
                 <div className="home-meet-time"><b>{clock(m.start)}</b><span>{clock(m.start + m.len)}</span></div>
                 <div className="grow">
@@ -278,13 +323,14 @@ export default function MyWork() {
                   <div className="xs muted truncate">{m.done ? 'Done' : m.where}</div>
                 </div>
                 <AvatarStack names={m.who} size={24} />
-                {m.join && m.start + m.len > NOW_MIN && <Button size="sm" icon={Video} onClick={() => navigate('/meeting/room')}>Join</Button>}
+                {m.join && m.start + m.len > NOW_MIN && <Button size="sm" icon={Video} onClick={() => navigate(joinHref(m))}>Join</Button>}
               </div>
             ))}
           </Panel>
 
           <Panel title="Announcements" pad={false} actions={<Button size="sm" variant="ghost" onClick={() => navigate('/team/announcements')}>View all</Button>}>
-            {ANNOUNCEMENTS.map((a) => (
+            {announcements.length === 0 && <Empty icon={Megaphone} title="Nothing to acknowledge" action={<Button onClick={() => navigate('/team/announcements')}>Open announcements</Button>}>Announcements that need your acknowledgement show here.</Empty>}
+            {announcements.map((a) => (
               <div key={a.id} className="home-ann">
                 <div className="row between">
                   <button type="button" className="small strong home-ann-open" onClick={() => navigate(`/team/announcements?id=${a.id}`)}>
@@ -294,18 +340,17 @@ export default function MyWork() {
                 </div>
                 <p className="small muted home-ann-body">{a.body}</p>
                 <div className="row between">
-                  <span className="xs muted">{a.from} · to {a.to}</span>
-                  {acked[a.id]
+                  <span className="xs muted">{a.by} · to {a.audience.replace(/^Department: /, '')}</span>
+                  {a.acked.includes(ME.name)
                     ? <span className="xs ok row"><Check size={14} strokeWidth={SW} aria-hidden="true" />Acknowledged</span>
-                    : <Button size="sm" onClick={() => setAcked({ ...acked, [a.id]: true })}>Acknowledge</Button>}
+                    : <Button size="sm" onClick={() => { acknowledge(a.id); toastUndo('Acknowledged', () => acknowledge(a.id, false)) }}>Acknowledge</Button>}
                 </div>
               </div>
             ))}
           </Panel>
         </div>
       </div>
-      {openId && <TaskPanel id={openId} onClose={() => setOpenId(null)} show={show} />}
-      {toast}
+      {openId && <TaskPanel id={openId} onClose={() => setOpenId(null)} />}
     </>
   )
 }

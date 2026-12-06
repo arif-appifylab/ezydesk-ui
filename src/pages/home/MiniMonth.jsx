@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button, Panel, cx } from '../../components/ui'
-import { DAY_EVENTS, OVERDUE_DATES } from './calData'
+import { meetingDays, OVERDUE_DATES } from './calData'
+import { useAllEvents as useEvents } from '../../data/calendarStore'
 import { MONTHS, TODAY, addDays, dkey, sameDay } from './dates'
-
-const hasMeeting = (k) => (DAY_EVENTS[k] ?? []).some((e) => e.kind === 'meeting')
 
 /** Small month picker. range: [from, to] dates highlighted as the visible span. */
 export default function MiniMonth({ value, range, onPick }) {
   const [month, setMonth] = useState(() => new Date(value.getFullYear(), value.getMonth(), 1))
+  const withMeetings = meetingDays(useEvents())
   const lead = (month.getDay() + 6) % 7
   const first = addDays(month, -lead)
   const cells = Array.from({ length: 42 }, (_, i) => addDays(first, i))
@@ -31,7 +31,7 @@ export default function MiniMonth({ value, range, onPick }) {
               className={cx('home-mm-day', out && 'out', inRange && 'range', sameDay(d, value) && 'sel', sameDay(d, TODAY) && 'today')}>
               {d.getDate()}
               <span className="home-mm-dots">
-                {hasMeeting(k) && <i />}
+                {withMeetings.has(k) && <i />}
                 {OVERDUE_DATES.has(k) && <i className="bad" />}
               </span>
             </button>

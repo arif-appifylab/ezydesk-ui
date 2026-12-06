@@ -1,23 +1,40 @@
-// Small shared helpers for the Automations, AI & MCP, Integrations and Settings pages.
+// Small shared helpers used across the app: the toast and the module-level stores.
 import { useSyncExternalStore } from 'react'
 
-/** Brief confirmation at the bottom of the screen, for actions that would run on the server. */
-export function toast(text) {
+/**
+ * The one toast of the app: bottom left, design-system .ez-toast.
+ * toast('Saved') or toast('Card archived', { label: 'Undo', onClick: restore }).
+ * A toast with an action stays for 6 seconds, otherwise about 3.
+ */
+export function toast(text, action) {
   document.querySelectorAll('[data-ezy-toast]').forEach((n) => n.remove())
-  // Design-system toast (.ez-toast), bottom left, in the shared toast region.
   const region = document.createElement('div')
   region.className = 'ez-toast-region'
   region.dataset.ezyToast = ''
+  region.setAttribute('aria-live', 'polite')
   const el = document.createElement('div')
   el.className = 'ez-toast'
   el.setAttribute('role', 'status')
-  el.textContent = text
   el.style.maxWidth = 'calc(100vw - 48px)'
   el.style.transition = 'opacity var(--duration-normal) var(--ease-standard)'
+  const span = document.createElement('span')
+  span.textContent = text
+  el.appendChild(span)
+  const close = () => { el.style.opacity = '0'; setTimeout(() => region.remove(), 250) }
+  if (action?.onClick) {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'ez-toast__action'
+    btn.textContent = action.label ?? 'Undo'
+    btn.onclick = () => { region.remove(); action.onClick() }
+    el.appendChild(btn)
+  }
   region.appendChild(el)
   document.body.appendChild(region)
-  setTimeout(() => { el.style.opacity = '0'; setTimeout(() => region.remove(), 250) }, 2400)
+  setTimeout(close, action?.onClick ? 6000 : 3200)
 }
+/** toastUndo('Rule deleted', restore): the standard toast for a reversible action. */
+export const toastUndo = (text, undo) => toast(text, { label: 'Undo', onClick: undo })
 
 /** Module-level state that survives switching between a section's pages (each page remounts). */
 export function createStore(initial) {

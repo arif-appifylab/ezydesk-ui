@@ -1,10 +1,13 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, ChevronDown, Sparkles, ListFilter, Check, Video, Coffee, Clock, CalendarDays, CalendarSync, Download, Settings2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ChevronDown, Sparkles, ListFilter, Check, Video, Coffee, Clock, CalendarDays, CalendarSync, Download, Settings2, CalendarPlus } from 'lucide-react'
 import { PageHeader, Button, Chip, Panel, Empty, Segmented, Checkbox, AvatarStack, Drawer, Menu, MenuItem, MenuLabel, MenuSep, Switch, cx } from '../../components/ui'
 import TaskPanel from './TaskPanel'
 import { buildIcs, blockEvent, meetingEvents, downloadIcs } from './ics'
-import { useToast } from '../projects/toast'
+import { toast as show, toastUndo, useStore } from '../settings/toast'
+import { useAllEvents as useEvents } from '../../data/calendarStore'
+import { shiftsOn } from '../team/store'
+import { SHIFT_TYPES } from '../team/data'
 
 const SW = 1.8
 // Same accounts as Calendar › Availability › Connected calendars.
@@ -12,21 +15,28 @@ const CONNECTED = [
   { id: 'google', name: 'Google Calendar', short: 'Google', email: 'rafi.hasan@gmail.com' },
   { id: 'outlook', name: 'Outlook', short: 'Outlook', email: 'rafi@acme.com' },
 ]
-import { calTask, SOURCES, eventsOn, SUGGESTIONS, useBlocks, setBlocks } from './calData'
+import { calTask, SOURCES, eventsOn, useBlocks, getBlocks, setBlocks, joinHref, nextFreeSlot, syncStore, syncedTo } from './calData'
+import { planDay } from './plan'
+import { bucketOf, completeTask } from './taskLogic'
+import { AiSource, AiOut, runAi, planningOn } from './ai'
 import { useTasks, setTaskDone } from '../../data/tasks'
 import { ME } from '../../data/mock'
-import { TODAY, NOW, WD, MON, dkey, addDays, monday, sameDay, isWeekend, fmt, snap, ceil15, dur } from './dates'
+import { TODAY, NOW, WD, MON, dkey, addDays, monday, sameDay, fmt, snap, ceil15, dur } from './dates'
 import MiniMonth from './MiniMonth'
 import './calendar.css'
 
 const START = 8 * 60          // grid starts 08:00
 const END = 19 * 60           // grid ends 19:00
 const PX = 1.4                // px per minute
-const SHIFT = { name: 'Morning shift', from: 9 * 60, to: 17 * 60 }
+/** My working hours on a date, from Team › Schedule (the rota repeats weekly). null on a day off. */
+function shiftOf(d) {
+  const code = shiftsOn(ME.name, dkey(d)).find((c) => SHIFT_TYPES[c] && !SHIFT_TYPES[c].rotating)
+  const t = code && SHIFT_TYPES[code]
+  return t ? { name: `${t.name} shift`, from: t.start * 60, to: (t.end > t.start ? t.end : 24) * 60 } : null
+}
 const TODAY_KEY = dkey(TODAY)
 const clampStart = (m, len) => Math.max(START, Math.min(END - len, m))
 
-const eventsFor = (d) => eventsOn(dkey(d)) // meetings from the main calendar (see calData.js)
 
 /** Side-by-side columns only where items overlap. Returns items with col / cols. */
 function layout(items) {
@@ -53,9 +63,9 @@ const pos = (it) => ({
 })
 
 const GROUPS = [
-  { id: 'overdue', label: 'Overdue', match: (t) => t.bucket === 'overdue' },
-  { id: 'today', label: 'Due today', match: (t) => t.bucket === 'today' },
-  { id: 'later', label: 'Later', match: (t) => t.bucket === 'upcoming' || t.bucket === 'later' },
+  { id: 'overdue', label: 'Overdue', match: (t) => bucketOf(t) === 'overdue' },
+  { id: 'today', label: 'Due today', match: (t) => bucketOf(t) === 'today' },
+  { id: 'later', label: 'Later', match: (t) => ['upcoming', 'later'].includes(bucketOf(t)) },
 ]
 
 export default function Calendar() {
@@ -71,8 +81,10 @@ export default function Calendar() {
   const [closed, setClosed] = useState({})
   const [hover, setHover] = useState(null)       // { k, start, len } drop preview
   const [detail, setDetail] = useState(null)     // { type: 'task', id } | { type: 'event', ev, k }
-  const [sync, setSync] = useState({ google: false, outlook: false })
-  const [toast, show] = useToast()
+  const [sync, setSync] = useStore(syncStore)
+  // Meetings come from the shared calendar store, so a meeting created anywhere shows up here.
+  const events = useEvents()
+  const eventsFor = (d) => eventsOn(dkey(d), events)
   const drag = useRef(null)                       // { kind: 'task'|'block', id, len, offset }
   const resize = useRef(null)
   const justResized = useRef(false)
@@ -84,7 +96,8 @@ export default function Calendar() {
 
   // ----- summary for the selected date
   const dk = dkey(date)
-  const shiftMin = isWeekend(date) ? 0 : SHIFT.to - SHIFT.from
+  const shift = shiftOf(date)
+  const shiftMin = shift ? shift.to - shift.from : 0
   const meetMin = eventsFor(date).filter((e) => e.kind === 'meeting').reduce((s, e) => s + e.len, 0)
   const planMin = blocks.filter((b) => b.date === dk).reduce((s, b) => s + b.len, 0)
   const over = shiftMin > 0 && meetMin + planMin > shiftMin
@@ -144,18 +157,73 @@ export default function Calendar() {
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
   }
 
-  const setDone = (uid, done) => { const b = blocks.find((x) => x.uid === uid); if (b) setTaskDone(b.task, done) }
+  // Without drag and drop (touch, keyboard): put a task in the next free slot of the selected day.
+  const schedule = (t) => {
+    const k = dkey(date), len = ceil15(t.est)
+    const start = clampStart(nextFreeSlot(k, len, k === TODAY_KEY ? NOW : (shift?.from ?? 9 * 60)), len)
+    const uid = `b${t.id}-${Date.now()}`
+    setBlocks((bs) => [...bs, { uid, task: t.id, date: k, start, len, done: false }])
+    toastUndo(`Scheduled ${WD[date.getDay()]} ${date.getDate()} ${MON[date.getMonth()]} ${fmt(start)}–${fmt(start + len)}`, () => setBlocks((bs) => bs.filter((b) => b.uid !== uid)))
+  }
+  const setDone = (uid, done) => {
+    const b = blocks.find((x) => x.uid === uid)
+    if (!b) return
+    if (done) completeTask(taskById[b.task]); else setTaskDone(b.task, false)
+  }
+  const pushed = () => (syncedTo(sync) ? ` · sent to ${syncedTo(sync)}` : '')
   const acceptGhost = (g) => {
-    setBlocks((bs) => [...bs, { uid: `b${g.task}-${Date.now()}`, task: g.task, date: TODAY_KEY, start: g.start, len: g.len, done: false }])
+    const uid = `b${g.task}-${Date.now()}`
+    setBlocks((bs) => [...bs, { uid, task: g.task, date: TODAY_KEY, start: g.start, len: g.len, done: false }])
     setGhosts((gs) => gs.filter((x) => x.task !== g.task))
+    toastUndo(`Added ${fmt(g.start)}–${fmt(g.start + g.len)}${pushed()}`, () => setBlocks((bs) => bs.filter((b) => b.uid !== uid)))
   }
   const acceptAll = () => {
-    setBlocks((bs) => [...bs, ...ghosts.map((g, i) => ({ uid: `b${g.task}-${Date.now()}-${i}`, task: g.task, date: TODAY_KEY, start: g.start, len: g.len, done: false }))])
+    const stamp = Date.now()
+    const uids = ghosts.map((g, i) => `b${g.task}-${stamp}-${i}`)
+    setBlocks((bs) => [...bs, ...ghosts.map((g, i) => ({ uid: uids[i], task: g.task, date: TODAY_KEY, start: g.start, len: g.len, done: false }))])
+    toastUndo(`Added ${ghosts.length} ${ghosts.length === 1 ? 'block' : 'blocks'} to today${pushed()}`, () => setBlocks((bs) => bs.filter((b) => !uids.includes(b.uid))))
     setGhosts([])
   }
-  const planDay = () => {
+  // Plan my day: 1 AI credit. The plan respects due times and SLAs and fits around today's meetings.
+  const [aiOut, setAiOut] = useState(false)
+  const todayShift = shiftOf(TODAY)
+  const makePlan = () => planDay({ from: NOW, end: todayShift?.to ?? 17 * 60, events })
+  const runPlan = () => {
     setDate(TODAY)
-    setGhosts(SUGGESTIONS.filter((s) => !scheduled.has(s.task)))
+    if (!runAi()) { setAiOut(true); return }
+    setAiOut(false)
+    const g = makePlan()
+    setGhosts(g)
+    if (!g.length) show('Nothing left to plan today: every open task already has a time')
+  }
+  // Re-plan when a meeting moves while suggestions are showing (another credit), so they never sit on a meeting.
+  const eventsSig = useMemo(() => JSON.stringify(eventsOn(TODAY_KEY, events).map((e) => [e.id, e.start, e.len])), [events])
+  const lastSig = useRef(eventsSig)
+  useEffect(() => {
+    if (lastSig.current === eventsSig) return
+    lastSig.current = eventsSig
+    if (!ghosts.length) return
+    if (!runAi()) { setAiOut(true); setGhosts([]); return }
+    setGhosts(makePlan())
+    show('A meeting changed · your suggested plan was updated')
+  }, [eventsSig]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Blocks that now overlap a meeting (a meeting was added or moved): offer to move them to free time.
+  const dayMeetings = eventsFor(date).filter((e) => e.kind === 'meeting')
+  const clashes = blocks.filter((b) => b.date === dk && !b.done && dayMeetings.some((m) => b.start < m.start + m.len && m.start < b.start + b.len))
+  const moveClashes = () => {
+    const before = blocks.map((b) => ({ ...b }))
+    let next = getBlocks().filter((b) => !clashes.some((c) => c.uid === b.uid))
+    const moved = clashes.map((c) => {
+      const from = dk === TODAY_KEY ? NOW : (shift?.from ?? 9 * 60)
+      const busy = [...dayMeetings, ...next.filter((b) => b.date === dk)]
+      let start = null
+      for (let s = Math.ceil(from / 15) * 15; s + c.len <= (shift?.to ?? END); s += 15) if (!busy.some((e) => s < e.start + e.len && e.start < s + c.len)) { start = s; break }
+      const nb = { ...c, start: start ?? c.start }
+      next = [...next, nb]
+      return nb
+    })
+    setBlocks(next)
+    toastUndo(`Moved ${moved.length} ${moved.length === 1 ? 'block' : 'blocks'} to free time`, () => setBlocks(before))
   }
 
   const step = (n) => setDate((d) => addDays(d, view === 'week' ? n * 7 : n))
@@ -178,14 +246,14 @@ export default function Calendar() {
   const toggleSync = (id, on) => {
     setSync((s) => ({ ...s, [id]: on }))
     const name = CONNECTED.find((c) => c.id === id).name
-    show(on ? `Task blocks will show on ${name}` : `Task blocks no longer sent to ${name}`)
+    show(on ? `Task blocks will be added to ${name}` : `Task blocks no longer sent to ${name}`)
   }
 
   return (
     <>
-      <PageHeader title="My calendar" subtitle="Time-block your shift. Drag tasks into your day."
+      <PageHeader title="My calendar" subtitle="Time-block your day. Drag a task onto the calendar, or use its schedule button."
         actions={<>
-          <span className="home-sync-menu"><Menu align="right" width={300} trigger={<Button icon={CalendarSync}>Calendar sync</Button>}>
+          <span className="home-sync-menu"><Menu align="right" width={300} trigger={<Button icon={CalendarSync}>Sync calendars</Button>}>
             <MenuItem icon={Download} onClick={downloadWeek}>Download .ics (this week)</MenuItem>
             <MenuSep />
             <MenuLabel>Connected calendars</MenuLabel>
@@ -207,7 +275,7 @@ export default function Calendar() {
             <MenuSep />
             <Link to="/calendar/availability" className="ez-menu__item menu-item"><Settings2 strokeWidth={SW} aria-hidden="true" /><span className="grow">Manage calendar connections</span></Link>
           </Menu></span>
-          <Button variant="primary" icon={Sparkles} onClick={planDay} disabled={ghosts.length > 0}>Plan my day</Button>
+          {planningOn() && <Button variant="primary" icon={Sparkles} onClick={runPlan} disabled={ghosts.length > 0} title="Uses 1 AI credit">Plan my day</Button>}
         </>} />
 
       <div className="home-cal">
@@ -228,7 +296,7 @@ export default function Calendar() {
               </Menu>
             }>
             <div className="home-todo-list" onDragOver={(e) => drag.current?.kind === 'block' && e.preventDefault()} onDrop={onDropToList}>
-              {shown.length === 0 && <Empty title="Nothing to schedule">{srcFilter === 'all' ? 'Every task has a time.' : 'No open items from this source.'}</Empty>}
+              {shown.length === 0 && <Empty icon={CalendarDays} title="Nothing to schedule" action={srcFilter === 'all' ? <Link className="vela-btn vela-btn--secondary vela-btn--sm" to="/home/my-work">Open My work</Link> : <Button size="sm" onClick={() => setSrcFilter('all')}>Show all sources</Button>}>{srcFilter === 'all' ? 'Every task has a time.' : 'No open items from this source.'}</Empty>}
               {GROUPS.map((g) => {
                 const items = shown.filter(g.match)
                 if (!items.length) return null
@@ -241,19 +309,21 @@ export default function Calendar() {
                     {!closed[g.id] && items.map((t) => {
                       const S = SOURCES[t.src]
                       return (
-                        <div key={t.id} className="home-drag" draggable title="Drag onto the calendar, or click to open"
-                          role="button" tabIndex={0} aria-haspopup="dialog"
-                          onClick={() => setDetail({ type: 'task', id: t.id })}
-                          onKeyDown={(e) => e.key === 'Enter' && setDetail({ type: 'task', id: t.id })}
-                          onDragStart={(e) => startDrag(e, { kind: 'task', id: t.id, len: ceil15(t.est), offset: 0 })} onDragEnd={endDrag}>
-                          <span className="home-src" title={S.label}><S.icon size={14} strokeWidth={SW} aria-hidden="true" /></span>
-                          <div className="grow">
-                            <div className="small truncate">{t.title}</div>
-                            <div className={cx('xs truncate', g.id === 'overdue' ? 'home-red' : t.flag === 'bad' ? 'home-red' : t.flag === 'warn' ? 'home-amber' : 'muted')}>
-                              {S.label} · Due {t.due}
-                            </div>
-                          </div>
-                          <span className="ez-row__time">{dur(t.est)}</span>
+                        <div key={t.id} className="home-drag-row">
+                          <button type="button" className="home-drag" draggable title="Drag onto the calendar, or open the task" aria-haspopup="dialog"
+                            onClick={() => setDetail({ type: 'task', id: t.id })}
+                            onDragStart={(e) => startDrag(e, { kind: 'task', id: t.id, len: ceil15(t.est), offset: 0 })} onDragEnd={endDrag}>
+                            <span className="home-src" title={S.label}><S.icon size={14} strokeWidth={SW} aria-hidden="true" /></span>
+                            <span className="grow home-drag-text">
+                              <span className="small truncate">{t.title}</span>
+                              <span className={cx('xs truncate', g.id === 'overdue' ? 'home-red' : t.flag === 'bad' ? 'home-red' : t.flag === 'warn' ? 'home-amber' : 'muted')}>
+                                {S.label} · Due {t.due}
+                              </span>
+                            </span>
+                            <span className="ez-row__time">{dur(t.est)}</span>
+                          </button>
+                          <Button size="sm" variant="ghost" iconOnly icon={CalendarPlus} className="home-sched-btn" disabled={!shift}
+                            aria-label={`Schedule "${t.title}" on ${WD[date.getDay()]} ${date.getDate()} ${MON[date.getMonth()]}`} title="Put in the next free slot" onClick={() => schedule(t)} />
                         </div>
                       )
                     })}
@@ -266,7 +336,7 @@ export default function Calendar() {
 
         <Panel pad={false} className="home-cal-main" title={
           <span className="row home-nav">
-            <Button size="sm" onClick={() => setDate(TODAY)} disabled={showingToday && (view === 'week' || sameDay(date, TODAY))}>Today</Button>
+            <Button size="sm" onClick={() => setDate(TODAY)} disabled={showingToday && (view === 'week' || sameDay(date, TODAY))}>Go to today</Button>
             <Button size="sm" variant="ghost" iconOnly icon={ChevronLeft} aria-label={view === 'week' ? 'Previous week' : 'Previous day'} onClick={() => step(-1)} />
             <Button size="sm" variant="ghost" iconOnly icon={ChevronRight} aria-label={view === 'week' ? 'Next week' : 'Next day'} onClick={() => step(1)} />
             <span className="truncate ez-mono home-title">{label}</span>
@@ -277,8 +347,6 @@ export default function Calendar() {
             <div className="home-sum-text small">
               {view === 'week' && <span className="strong">{WD[date.getDay()]} <span className="ez-mono">{date.getDate()}</span></span>}
               {shiftMin === 0 ? <span className="muted">No shift on this day</span> : <>
-                <span>Shift <span className="ez-mono">{dur(shiftMin)}</span></span>
-                <span className="muted">·</span>
                 <span className="row home-sum-k"><i className="home-key meeting" />Meetings <span className="ez-mono">{dur(meetMin)}</span></span>
                 <span className="muted">·</span>
                 <span className="row home-sum-k"><i className="home-key block" />Planned <span className="ez-mono">{dur(planMin)}</span></span>
@@ -294,12 +362,19 @@ export default function Calendar() {
             )}
           </div>
 
+          {aiOut && <AiOut className="home-clash" />}
+          {clashes.length > 0 && (
+            <div className="vela-alert vela-alert--warning home-clash" role="status">
+              <div className="grow small">{clashes.length === 1 ? 'A task block overlaps a meeting.' : `${clashes.length} task blocks overlap a meeting.`}</div>
+              <Button size="sm" onClick={moveClashes}>Move to free time</Button>
+            </div>
+          )}
           {ghosts.length > 0 && (
             <div className="home-ai">
               <Sparkles size={16} strokeWidth={SW} aria-hidden="true" />
               <div className="grow">
                 <div className="small"><span className="strong">{ghosts.length} suggested {ghosts.length === 1 ? 'block' : 'blocks'} for today</span> <span className="muted">· click one to accept it</span></div>
-                <div className="xs muted">Suggested by your connected Claude via EzyDesk MCP</div>
+                <AiSource />
               </div>
               <Button size="sm" variant="ghost" onClick={() => setGhosts([])}>Discard</Button>
               <Button size="sm" variant="primary" icon={Check} onClick={acceptAll}>Accept all</Button>
@@ -307,10 +382,10 @@ export default function Calendar() {
           )}
 
           <div className="home-tl-scroll">
-            <div className={cx('home-grid', view === 'day' && 'home-grid--day')} style={{ gridTemplateColumns: `52px repeat(${days.length}, minmax(0, 1fr))` }}>
+            <div className={cx('home-grid', view === 'day' ? 'home-grid--day' : 'home-grid--week')} style={{ gridTemplateColumns: `52px repeat(${days.length}, minmax(0, 1fr))` }}>
               {view === 'week' && <div className="home-colhead gutter" />}
               {view === 'week' && days.map((d) => {
-                const we = isWeekend(d)
+                const we = !shiftOf(d)
                 return (
                   <button key={dkey(d)} className={cx('home-colhead', sameDay(d, TODAY) && 'today', view === 'week' && sameDay(d, date) && 'sel')}
                     onClick={() => setDate(d)}>
@@ -330,7 +405,7 @@ export default function Calendar() {
               {days.map((d) => {
                 const k = dkey(d)
                 const isToday = k === TODAY_KEY
-                const we = isWeekend(d)
+                const sh = shiftOf(d)
                 const items = layout([
                   ...eventsFor(d).map((ev) => ({ ...ev, key: `${k}-${ev.id}`, type: ev.kind })),
                   ...blocks.filter((b) => b.date === k).map((b) => ({ ...b, key: b.uid, type: 'task' })),
@@ -339,9 +414,9 @@ export default function Calendar() {
                 return (
                   <div key={k} className="home-col" style={{ height: (END - START) * PX }}
                     onDragOver={(e) => onOver(e, k)} onDragLeave={onLeave} onDrop={(e) => onDrop(e, k)}>
-                    {we ? <div className="home-off" style={{ top: 0, bottom: 0 }} /> : <>
-                      <div className="home-off" style={{ top: 0, height: (SHIFT.from - START) * PX }} />
-                      <div className="home-off" style={{ top: (SHIFT.to - START) * PX, bottom: 0 }} />
+                    {!sh ? <div className="home-off" style={{ top: 0, bottom: 0 }} /> : <>
+                      <div className="home-off" style={{ top: 0, height: Math.max(0, sh.from - START) * PX }} />
+                      <div className="home-off" style={{ top: Math.min(END, sh.to) * PX - START * PX, bottom: 0 }} />
                     </>}
                     {Array.from({ length: (END - START) / 60 }, (_, i) => (
                       <div key={i} className="home-hour" style={{ top: i * 60 * PX }} />
@@ -357,15 +432,14 @@ export default function Calendar() {
                             draggable onDragStart={(e) => {
                               const off = snap((e.clientY - e.currentTarget.getBoundingClientRect().top) / PX)
                               startDrag(e, { kind: 'block', id: it.uid, len: it.len, offset: Math.min(off, it.len - 15) })
-                            }} onDragEnd={endDrag}
-                            onClick={() => !justResized.current && setDetail({ type: 'task', id: it.task })}>
+                            }} onDragEnd={endDrag}>
                             <Checkbox key={`${it.uid}-${it.done}`} checked={it.done} label="Mark done" onChange={(v) => setDone(it.uid, v)} />
-                            <div className="home-it-body">
+                            <button type="button" className="home-it-body home-it-open" aria-haspopup="dialog" onClick={() => !justResized.current && setDetail({ type: 'task', id: it.task })}>
                               <span className="home-it-title">{t.title}</span>
                               <span className="home-it-time">{fmt(it.start)}–{fmt(it.start + it.len)}</span>
-                            </div>
+                            </button>
                             {it.cols === 1 && <S.icon size={14} strokeWidth={SW} className="home-it-src" aria-label={S.label} />}
-                            <div className="home-resize" onPointerDown={(e) => startResize(e, it)} onClick={(e) => e.stopPropagation()} title="Drag to resize" />
+                            <span className="home-resize" onPointerDown={(e) => startResize(e, it)} title="Drag to resize" aria-hidden="true" />
                           </div>
                         )
                       }
@@ -390,13 +464,12 @@ export default function Calendar() {
                       }
                       const isNext = isToday && nextMeeting && it.id === nextMeeting.id
                       return (
-                        <div key={it.key} className={cx('home-it meeting', short && 'short')} style={pos(it)} role="button" tabIndex={0}
-                          onClick={() => setDetail({ type: 'event', ev: it, k })} onKeyDown={(e) => e.key === 'Enter' && setDetail({ type: 'event', ev: it, k })}>
-                          <div className="home-it-body">
+                        <div key={it.key} className={cx('home-it meeting', short && 'short')} style={pos(it)}>
+                          <button type="button" className="home-it-body home-it-open" aria-haspopup="dialog" onClick={() => setDetail({ type: 'event', ev: it, k })}>
                             <span className="home-it-title"><Video size={12} strokeWidth={SW} aria-hidden="true" />{it.title}</span>
                             <span className="home-it-time">{fmt(it.start)}–{fmt(it.start + it.len)}</span>
-                          </div>
-                          {isNext && view === 'day' && <Link className="vela-btn vela-btn--secondary vela-btn--sm home-join" to="/meeting/room" onClick={(e) => e.stopPropagation()}>Join</Link>}
+                          </button>
+                          {isNext && view === 'day' && <Link className="vela-btn vela-btn--secondary vela-btn--sm home-join" to={joinHref(it)}>Join</Link>}
                         </div>
                       )
                     })}
@@ -419,13 +492,12 @@ export default function Calendar() {
         <span>Drag the bottom edge of a block to resize it</span>
       </div>
 
-      {detail?.type === 'task' && <TaskPanel id={detail.id} onClose={() => setDetail(null)} show={show} />}
-      {toast}
+      {detail?.type === 'task' && <TaskPanel id={detail.id} onClose={() => setDetail(null)} />}
 
       <Drawer open={detail?.type === 'event'} onClose={() => setDetail(null)} title="Meeting"
         footer={detail?.type === 'event' && <>
-          <Link className="vela-btn vela-btn--secondary" to="/calendar/week"><CalendarDays strokeWidth={SW} aria-hidden="true" />Open in Calendar</Link>
-          {detail.k === TODAY_KEY && nextMeeting?.id === detail.ev.id && <Link className="vela-btn vela-btn--primary" to="/meeting/room"><Video strokeWidth={SW} aria-hidden="true" />Join</Link>}
+          <Link className="vela-btn vela-btn--secondary" to={detail.ev.href}><CalendarDays strokeWidth={SW} aria-hidden="true" />Open in Calendar</Link>
+          {detail.k === TODAY_KEY && nextMeeting?.id === detail.ev.id && <Link className="vela-btn vela-btn--primary" to={joinHref(detail.ev)}><Video strokeWidth={SW} aria-hidden="true" />Join</Link>}
         </>}>
         {detail?.type === 'event' && (() => {
           const d = new Date(detail.k + 'T00:00')

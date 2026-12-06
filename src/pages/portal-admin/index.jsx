@@ -1,12 +1,16 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { CONTACTS } from '../crm/data'
+import { useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { CONTACTS, COMPANIES as CRM_COMPANIES } from '../crm/data'
 import { contactHref } from '../crm/links'
-import { useFlash, openPortal } from '../crm/flash'
-import { Plus, Search, Eye, Upload, CircleCheck, Bell, MoreHorizontal } from 'lucide-react'
-import { PageHeader, Button, Chip, Panel, Table, Avatar, Input, Select, Switch, Modal, Field, Segmented, Tabs, Menu, MenuItem, cx } from '../../components/ui'
-import { ORG, PRODUCTS } from '../../data/mock'
+import { openPortal } from '../crm/flash'
+import { Plus, Search, Eye, Upload, Bell, MoreHorizontal, Users } from 'lucide-react'
+import { PageHeader, Button, Chip, Panel, Table, Avatar, Input, Select, Switch, Modal, Field, Segmented, Tabs, Menu, MenuItem, Empty, cx } from '../../components/ui'
+import { ORG } from '../../data/mock'
 import { findSection } from '../../nav'
+import { toast, toastUndo } from '../settings/toast'
+import { useRequests } from '../tickets/store'
+import { STATUS, CARDS, UPCOMING, portalRequests } from '../../apps/portal/data'
+import { usePortalSettings, patchPortal, setPortalPeople, patchPortalCompany, SECTION_OPTS, BRAND_COLORS, brandColor } from './store'
 import './portal-admin.css'
 
 export default function Page({ page, section }) {
@@ -16,27 +20,18 @@ export default function Page({ page, section }) {
 }
 
 const reqLabel = () => findSection('tickets')?.label || 'Requests'
+const APPLY_HINT = 'Changes save automatically and show in the portal right away.'
+const OpenPortalButton = ({ primary }) => <Button variant={primary ? 'primary' : undefined} icon={Eye} onClick={() => openPortal()} title="Opens the client portal in a new tab, signed in as Marco Rossi (Rossi Labs)">Open the portal</Button>
 
 /* ---------------- Client access ---------------- */
-const PEOPLE = [
-  { id: 1, name: 'Marco Rossi', email: 'marco@rossilabs.it', company: 'Rossi Labs', role: 'Admin', status: 'Active', last: 'Today, 10:42', via: 'Deal won' },
-  { id: 2, name: 'Giulia Bianchi', email: 'giulia@rossilabs.it', company: 'Rossi Labs', role: 'Member', status: 'Active', last: 'Yesterday', via: 'Invited by Marco Rossi' },
-  { id: 3, name: 'Luca Ferri', email: 'luca@rossilabs.it', company: 'Rossi Labs', role: 'Member', status: 'Invited', last: '—', via: 'Invited by Marco Rossi' },
-  { id: 4, name: 'John Carter', email: 'john@carterco.us', company: 'Carter & Co', role: 'Admin', status: 'Active', last: 'Mon 16 Nov', via: 'Deal won' },
-  { id: 5, name: 'Ana Lopez', email: 'ana@lopezpartners.mx', company: 'Lopez Partners', role: 'Admin', status: 'Active', last: 'Fri 13 Nov', via: 'Added by Sara Ali' },
-  { id: 6, name: 'Diego Ruiz', email: 'diego@lopezpartners.mx', company: 'Lopez Partners', role: 'Member', status: 'Active', last: '2 Nov', via: 'Invited by Ana Lopez' },
-  { id: 7, name: 'Yuki Tanaka', email: 'yuki@hoshi.jp', company: 'Hoshi', role: 'Admin', status: 'Active', last: 'Sun 15 Nov', via: 'Deal won' },
-  { id: 8, name: 'Kenji Mori', email: 'kenji@hoshi.jp', company: 'Hoshi', role: 'Member', status: 'Disabled', last: '28 Sep', via: 'Invited by Yuki Tanaka' },
-]
 const ST = { Active: 'ok', Invited: 'info', Disabled: undefined }
 
 function Access() {
-  const [rows, setRows] = useState(PEOPLE)
+  const { people: rows, signin, access } = usePortalSettings()
   const [tab, setTab] = useState('people')
   const [q, setQ] = useState('')
   const [invite, setInvite] = useState(false)
   const navigate = useNavigate()
-  const [flash, flashNode] = useFlash()
   // CRM contacts who are clients or trials and have no portal access yet
   const candidates = CONTACTS.filter((c) => c.company !== '—' && Object.values(c.products).some((p) => ['client', 'trial', 'vip', 'partner'].includes(p.s)) && !rows.some((r) => r.email === c.email))
   const [pick, setPick] = useState('')
@@ -44,19 +39,24 @@ function Access() {
   const sendInvite = () => {
     const c = candidates.find((x) => x.id === pick) || candidates[0]
     if (!c) return setInvite(false)
-    setRows([...rows, { id: Date.now(), name: c.name, email: c.email, company: c.company, role, status: 'Invited', last: '—', via: 'Invited by Rafi Hasan' }])
-    setInvite(false); setPick(''); flash(`Invite sent to ${c.email}`)
+    setPortalPeople((rs) => [...rs, { id: Date.now(), name: c.name, email: c.email, company: c.company, role, status: 'Invited', last: '—', via: 'Invited by Rafi Hasan' }])
+    setInvite(false); setPick(''); toast(`Invite sent to ${c.email}`)
   }
-  const set = (id, patch) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+  const set = (id, patch) => setPortalPeople((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+  const setAccess = (r, status) => {
+    const before = r.status
+    set(r.id, { status })
+    toastUndo(status === 'Disabled' ? `${r.name} no longer has portal access` : `${r.name} can sign in again`, () => set(r.id, { status: before }))
+  }
   const list = rows.filter((r) => `${r.name} ${r.email} ${r.company}`.toLowerCase().includes(q.toLowerCase()))
   const companies = [...new Set(rows.map((r) => r.company))].map((c) => {
     const ppl = rows.filter((r) => r.company === c)
-    return { id: c, company: c, users: ppl.filter((p) => p.status !== 'Disabled').length, admin: ppl.find((p) => p.role === 'Admin')?.name, last: ppl[0].last }
+    return { id: c, company: c, crm: CRM_COMPANIES.find((x) => x.name === c)?.id, users: ppl.filter((p) => p.status !== 'Disabled').length, admin: ppl.find((p) => p.role === 'Admin')?.name ?? '—', last: ppl[0].last }
   })
 
   return (
     <div>
-      <PageHeader title="Client access" subtitle={`portal.acme.com · ${rows.filter((r) => r.status === 'Active').length} active clients across ${companies.length} companies`}
+      <PageHeader title="Client access" subtitle={`portal.acme.com · ${rows.filter((r) => r.status === 'Active').length} active clients across ${companies.length} companies. ${APPLY_HINT}`}
         actions={<Button variant="primary" icon={Plus} onClick={() => setInvite(true)}>Invite client</Button>} />
       <div className="grid g21">
         <div>
@@ -64,27 +64,33 @@ function Access() {
           <div className="ez-table-wrap">
             {tab === 'people' ? (
               <>
-                <div className="ez-table-toolbar"><div className="pa-search-box"><Input icon={Search} placeholder="Search name, email, company" value={q} onChange={(e) => setQ(e.target.value)} /></div></div>
-                <Table rows={list} columns={[
-                  { key: 'name', label: 'Client', render: (r) => <div className="row"><Avatar name={r.name} size={24} /><div style={{ minWidth: 0 }}>{CONTACTS.some((c) => c.email === r.email) ? <button className="pa-link truncate" onClick={() => navigate(contactHref(CONTACTS.find((c) => c.email === r.email).id))}><b>{r.name}</b></button> : <b className="truncate">{r.name}</b>}<div className="ez-meta">{r.email}</div></div></div> },
-                  { key: 'company', label: 'Company', render: (r) => <span className="small">{r.company}</span> },
-                  { key: 'role', label: 'Role', render: (r) => <select className="select pa-mini" value={r.role} onChange={(e) => set(r.id, { role: e.target.value })}><option>Admin</option><option>Member</option></select> },
-                  { key: 'status', label: 'Status', render: (r) => <Chip tone={ST[r.status]}>{r.status}</Chip> },
-                  { key: 'last', label: 'Last sign-in', align: 'right', render: (r) => <span className="ez-mono pa-time">{r.last}</span> },
-                  { key: 'm', label: '', width: 40, render: (r) => (
-                    <Menu align="right" trigger={<Button size="sm" variant="ghost" iconOnly icon={MoreHorizontal} aria-label="More" />}>
-                      {r.status === 'Invited' && <MenuItem onClick={() => flash(`Invite sent again to ${r.email}`)}>Resend invite</MenuItem>}
-                      {r.status !== 'Disabled' && <MenuItem onClick={() => flash(`Sign-in link sent to ${r.email}`)}>Send sign-in link</MenuItem>}
-                      {r.status === 'Disabled'
-                        ? <MenuItem onClick={() => { set(r.id, { status: 'Active' }); flash(`${r.name} can sign in again`) }}>Restore access</MenuItem>
-                        : <MenuItem onClick={() => { set(r.id, { status: 'Disabled' }); flash(`${r.name} no longer has portal access`) }}>Remove access</MenuItem>}
-                    </Menu>
-                  ) },
-                ]} />
+                <div className="ez-table-toolbar"><div className="pa-search-box"><Input icon={Search} placeholder="Search name, email, company" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search clients" /></div></div>
+                {list.length === 0 ? (
+                  <Empty icon={Users} title={q ? 'No clients match' : 'No clients yet'} action={q ? <Button size="sm" onClick={() => setQ('')}>Clear search</Button> : <Button size="sm" icon={Plus} onClick={() => setInvite(true)}>Invite client</Button>}>
+                    {q ? 'Try another name, email or company.' : 'Invite a client from your CRM contacts.'}
+                  </Empty>
+                ) : (
+                  <Table rows={list} columns={[
+                    { key: 'name', label: 'Client', render: (r) => <div className="row"><Avatar name={r.name} size={24} /><div style={{ minWidth: 0 }}>{CONTACTS.some((c) => c.email === r.email) ? <button type="button" className="pa-link truncate" onClick={() => navigate(contactHref(CONTACTS.find((c) => c.email === r.email).id))}><b>{r.name}</b></button> : <b className="truncate">{r.name}</b>}<div className="ez-meta">{r.email}</div></div></div> },
+                    { key: 'company', label: 'Company', render: (r) => <span className="small">{r.company}</span> },
+                    { key: 'role', label: 'Role', render: (r) => <select className="vela-input ez-kit-control ez-kit-select pa-mini" aria-label={`Role of ${r.name}`} value={r.role} onChange={(e) => { set(r.id, { role: e.target.value }); toast(`${r.name} is now ${e.target.value === 'Admin' ? 'an admin' : 'a member'}`) }}><option>Admin</option><option>Member</option></select> },
+                    { key: 'status', label: 'Status', render: (r) => <Chip tone={ST[r.status]}>{r.status}</Chip> },
+                    { key: 'last', label: 'Last sign-in', align: 'right', render: (r) => <span className="ez-mono pa-time">{r.last}</span> },
+                    { key: 'm', label: '', width: 40, render: (r) => (
+                      <Menu align="right" trigger={<Button size="sm" variant="ghost" iconOnly icon={MoreHorizontal} aria-label={`More actions for ${r.name}`} />}>
+                        {r.status === 'Invited' && <MenuItem onClick={() => toast(`Invite sent again to ${r.email}`)}>Resend invite</MenuItem>}
+                        {r.status === 'Active' && signin.magic && <MenuItem onClick={() => toast(`Sign-in link sent to ${r.email}`)}>Send sign-in link</MenuItem>}
+                        {r.status === 'Disabled'
+                          ? <MenuItem onClick={() => setAccess(r, 'Active')}>Restore access</MenuItem>
+                          : <MenuItem danger onClick={() => setAccess(r, 'Disabled')}>Remove access</MenuItem>}
+                      </Menu>
+                    ) },
+                  ]} />
+                )}
               </>
             ) : (
               <Table rows={companies} columns={[
-                { key: 'company', label: 'Company', render: (c) => <b>{c.company}</b> },
+                { key: 'company', label: 'Company', render: (c) => (c.crm ? <Link to={`/crm/companies?id=${c.crm}`} className="pa-link" title="Open the company in CRM"><b>{c.company}</b></Link> : <b>{c.company}</b>) },
                 { key: 'users', label: 'Portal users', align: 'right', render: (c) => <span className="ez-mono">{c.users}</span> },
                 { key: 'admin', label: 'Company admin' },
                 { key: 'last', label: 'Last activity', align: 'right', render: (c) => <span className="ez-mono pa-time">{c.last}</span> },
@@ -96,18 +102,18 @@ function Access() {
         <div className="stack">
           <Panel title="Sign-in">
             <div className="stack">
-              <div className="row between small"><span>Email magic link</span><Switch on /></div>
-              <div className="row between small"><span>Email and password</span><Switch on /></div>
-              <div className="row between small"><span>Require 2FA for company admins</span><Switch /></div>
-              <Field label="Session length"><Select options={['7 days', '30 days', '90 days']} defaultValue="30 days" /></Field>
+              <div className="row between small"><span>Email magic link</span><Switch on={signin.magic} label="Email magic link" onChange={(v) => (!v && !signin.password ? toast('Keep at least one way to sign in') : patchPortal('signin', { magic: v }))} key={`m${signin.magic}`} /></div>
+              <div className="row between small"><span>Email and password</span><Switch on={signin.password} label="Email and password" onChange={(v) => (!v && !signin.magic ? toast('Keep at least one way to sign in') : patchPortal('signin', { password: v }))} key={`p${signin.password}`} /></div>
+              <div className="row between small"><span>Require 2FA for company admins</span><Switch on={signin.twofa} label="Require 2FA for company admins" onChange={(v) => patchPortal('signin', { twofa: v })} /></div>
+              <Field label="Session length"><Select options={['7 days', '30 days', '90 days']} value={signin.session} onChange={(e) => patchPortal('signin', { session: e.target.value })} /></Field>
             </div>
           </Panel>
           <Panel title="Who gets access">
             <div className="stack">
-              <div className="row between small"><span>Give portal access when a deal is won</span><Switch on /></div>
-              <div className="row between small"><span>Give access to contacts tagged Client</span><Switch on /></div>
-              <div className="row between small"><span>Company admins can invite teammates</span><Switch on /></div>
-              <Field label="Allowed email domains" hint="Teammates must use their company's domain."><Select options={['Company domain only', 'Any domain']} /></Field>
+              <div className="row between small"><span>Give portal access when a deal is won</span><Switch on={access.dealWon} label="Give portal access when a deal is won" onChange={(v) => patchPortal('access', { dealWon: v })} /></div>
+              <div className="row between small"><span>Give access to contacts tagged Client</span><Switch on={access.clientTag} label="Give access to contacts tagged Client" onChange={(v) => patchPortal('access', { clientTag: v })} /></div>
+              <div className="row between small"><span>Company admins can invite teammates</span><Switch on={access.adminsInvite} label="Company admins can invite teammates" onChange={(v) => patchPortal('access', { adminsInvite: v })} /></div>
+              <Field label="Allowed email domains" hint={access.domains === 'Any domain' ? 'Teammates can be invited with any email address.' : "Teammates must use their company's domain."}><Select options={['Company domain only', 'Any domain']} value={access.domains} onChange={(e) => patchPortal('access', { domains: e.target.value })} /></Field>
             </div>
           </Panel>
         </div>
@@ -118,7 +124,7 @@ function Access() {
         <div className="stack">
           <Field label="Contact" hint="Picked from CRM clients and trials. Their company is created in the portal if it doesn't exist.">
             {candidates.length ? (
-              <select className="select" value={pick || candidates[0].id} onChange={(e) => setPick(e.target.value)}>
+              <select className="vela-input ez-kit-control ez-kit-select" value={pick || candidates[0].id} onChange={(e) => setPick(e.target.value)}>
                 {candidates.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.company}</option>)}
               </select>
             ) : <div className="small muted">Every client contact already has access.</div>}
@@ -127,45 +133,43 @@ function Access() {
           <div className="small muted">They get an email from {ORG.name} with a sign-in link to portal.acme.com.</div>
         </div>
       </Modal>
-      {flashNode}
     </div>
   )
 }
 
 /* ---------------- What clients see ---------------- */
 const MODULES = () => [
-  { id: 'req', name: reqLabel(), desc: 'List, detail and replies for their company', opts: ['Clients can open new ' + reqLabel().toLowerCase(), 'Show assignee name', 'Show linked card status', 'Clients see their whole company’s ' + reqLabel().toLowerCase()] },
-  { id: 'proj', name: 'Project progress', desc: 'Read-only cards and roadmap', opts: ['Show card comments marked visible to customer', 'Show roadmap'] },
-  { id: 'meet', name: 'Appointments & recordings', desc: 'Upcoming calls and shared meeting recordings', opts: ['Show AI meeting summary', 'Clients can reschedule'] },
-  { id: 'kb', name: 'Help center', desc: 'Public articles plus clients-only categories', opts: [] },
-  { id: 'log', name: 'Changelog', desc: 'Release notes from deployed versions', opts: [] },
-  { id: 'notif', name: 'Notifications', desc: 'Status changes, replies and new releases', opts: ['Email digest'] },
-]
-const COMPANIES = [
-  { id: 'rossi', company: 'Rossi Labs', product: 'Acme CRM', board: 'Rossi rollout', meet: true, log: true },
-  { id: 'carter', company: 'Carter & Co', product: 'Acme Pay', board: 'Hidden', meet: true, log: true },
-  { id: 'lopez', company: 'Lopez Partners', product: 'Acme CRM', board: 'Roadmap only', meet: false, log: true },
-  { id: 'hoshi', company: 'Hoshi', product: 'Acme Pay', board: 'Hidden', meet: true, log: false },
+  { id: 'req', name: reqLabel(), desc: 'List, detail and replies for their company' },
+  { id: 'proj', name: 'Project progress', desc: 'Read-only board and milestones' },
+  { id: 'meet', name: 'Meetings', desc: 'Upcoming calls and shared meeting recordings' },
+  { id: 'kb', name: 'Help center', desc: 'Articles switched on for the client portal' },
+  { id: 'log', name: 'Changelog', desc: 'Release notes from deployed versions' },
+  { id: 'notif', name: 'Notifications', desc: 'Status changes, replies and new releases' },
 ]
 
 function Visibility() {
   const mods = MODULES()
-  const [on, setOn] = useState({ req: true, proj: true, meet: true, kb: true, log: true, notif: true })
+  const { sections: on, opts, companies } = usePortalSettings()
+  const requests = portalRequests(useRequests(), 'Rossi Labs').filter((r) => r.status !== 'resolved').slice(0, 2)
+  const rossi = companies.find((c) => c.id === 'rossi')
+  const done = CARDS.filter((c) => c.col === 'Done').length
+  const showProj = on.proj && rossi?.board !== 'Hidden'
+  const shown = (m) => on[m.id] && m.id !== 'notif' && (m.id !== 'proj' || showProj) && (m.id !== 'log' || rossi?.log)
   return (
     <div>
-      <PageHeader title="What clients see" subtitle="Turn portal sections on or off for everyone, then adjust per company."
-        actions={<Button variant="primary" icon={Eye} onClick={() => openPortal()}>Preview as client</Button>} />
+      <PageHeader title="What clients see" subtitle={`Turn portal sections on or off for everyone, then adjust per company. ${APPLY_HINT}`}
+        actions={<OpenPortalButton primary />} />
       <div className="grid g21">
         <Panel pad={false} title="Portal sections">
           {mods.map((m) => (
             <div key={m.id} className="pa-mod">
               <div className="row between">
                 <div className="grow"><div className="ez-row-title">{m.name}</div><div className="ez-meta">{m.desc}</div></div>
-                <Switch on={on[m.id]} onChange={(v) => setOn({ ...on, [m.id]: v })} label={m.name} />
+                <Switch on={on[m.id]} onChange={(v) => patchPortal('sections', { [m.id]: v })} label={m.name} />
               </div>
-              {on[m.id] && m.opts.length > 0 && (
+              {on[m.id] && SECTION_OPTS[m.id].length > 0 && (
                 <div className="pa-opts">
-                  {m.opts.map((o, i) => <div key={o} className="row between small"><span className="muted">{o}</span><Switch on={i < 2} /></div>)}
+                  {SECTION_OPTS[m.id].map(([k, label]) => <div key={k} className="row between small"><span className="muted">{label}</span><Switch on={opts[k]} label={label} onChange={(v) => patchPortal('opts', { [k]: v })} /></div>)}
                 </div>
               )}
             </div>
@@ -173,15 +177,14 @@ function Visibility() {
         </Panel>
         <Panel title="Client sees">
           <div className="pa-preview">
-            <div className="pa-preview-top"><span className="pa-logo">A</span><b className="small">Acme</b><span className="grow" /><Bell strokeWidth={1.8} size={14} className="faint" aria-hidden="true" /><Avatar name="Marco Rossi" size={24} /></div>
+            <div className="pa-preview-top"><span className="pa-logo">A</span><b className="small">Acme</b><span className="grow" />{on.notif && <Bell strokeWidth={1.8} size={14} className="faint" aria-hidden="true" />}<Avatar name="Marco Rossi" size={24} /></div>
             <div className="pa-preview-nav">
-              {mods.filter((m) => on[m.id] && m.id !== 'notif').map((m) => <span key={m.id} className={cx(m.id === 'req' && 'on')}>{m.name}</span>)}
+              {mods.filter(shown).map((m, i) => <span key={m.id} className={cx(i === 0 && 'on')}>{m.name}</span>)}
             </div>
             <div className="pa-preview-body">
-              {on.req && <div className="pa-pv-row"><span><span className="ez-mono">#1041</span> Login fails on Safari 17</span><Chip tone="info">In review</Chip></div>}
-              {on.req && <div className="pa-pv-row"><span><span className="ez-mono">#1047</span> Webhook retries for deal updates</span><Chip tone="warn">Waiting on you</Chip></div>}
-              {on.proj && <div className="pa-pv-row"><span>Rossi rollout · <span className="ez-mono">7 of 10</span> done</span><span className="xs muted ez-mono">70%</span></div>}
-              {!on.req && !on.proj && <div className="xs muted">Only the help center is visible.</div>}
+              {on.req && requests.map((r) => <div key={r.id} className="pa-pv-row"><span className="truncate"><span className="ez-mono">#{r.id}</span> {r.subject}</span><Chip tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Chip></div>)}
+              {showProj && <div className="pa-pv-row"><span>{rossi.boardName} · <span className="ez-mono">{done} of {CARDS.length}</span> cards done</span><span className="xs muted ez-mono">{Math.round(done / CARDS.length * 100)}%</span></div>}
+              {!on.req && !showProj && <div className="xs muted">{mods.some(shown) ? `Clients see: ${mods.filter(shown).map((m) => m.name).join(', ')}.` : 'Every section is off. Clients see an empty portal.'}</div>}
             </div>
           </div>
           <div className="xs muted pa-note">Shown as Marco Rossi (Rossi Labs). Internal notes and agent-only events are never shown.</div>
@@ -189,13 +192,16 @@ function Visibility() {
       </div>
 
       <Panel pad={false} title="Per company" className="pa-gap">
-        <Table rows={COMPANIES} columns={[
+        <Table rows={companies} columns={[
           { key: 'company', label: 'Company', render: (c) => <div><div className="ez-row-title">{c.company}</div><div className="ez-meta">{c.product}</div></div> },
           { key: 'req', label: reqLabel(), render: () => <Chip tone={on.req ? 'ok' : undefined}>{on.req ? 'On' : 'Off'}</Chip> },
-          { key: 'board', label: 'Project progress', render: (c) => <select className="select pa-mini" defaultValue={c.board} disabled={!on.proj}>
-            <option>Rossi rollout</option><option>Carter onboarding</option><option>Roadmap only</option><option>Hidden</option></select> },
-          { key: 'meet', label: 'Recordings', render: (c) => <Switch key={String(on.meet)} on={c.meet && on.meet} /> },
-          { key: 'log', label: 'Changelog', render: (c) => <Switch key={String(on.log)} on={c.log && on.log} /> },
+          { key: 'board', label: 'Project progress', render: (c) => (
+            <select className="vela-input ez-kit-control ez-kit-select pa-mini pa-board" aria-label={`Project progress for ${c.company}`} value={c.board} disabled={!on.proj} onChange={(e) => patchPortalCompany(c.id, { board: e.target.value })}>
+              <option>{c.boardName}</option><option>Milestones only</option><option>Hidden</option>
+            </select>
+          ) },
+          { key: 'meet', label: 'Recordings', render: (c) => <Switch on={c.meet && on.meet} label={`Recordings for ${c.company}`} onChange={(v) => (on.meet ? patchPortalCompany(c.id, { meet: v }) : toast('Turn on Meetings for everyone first'))} key={`${c.id}${on.meet}${c.meet}`} /> },
+          { key: 'log', label: 'Changelog', render: (c) => <Switch on={c.log && on.log} label={`Changelog for ${c.company}`} onChange={(v) => (on.log ? patchPortalCompany(c.id, { log: v }) : toast('Turn on Changelog for everyone first'))} key={`${c.id}${on.log}${c.log}`} /> },
         ]} />
       </Panel>
     </div>
@@ -204,60 +210,75 @@ function Visibility() {
 
 /* ---------------- Branding ---------------- */
 function Branding() {
-  const [name, setName] = useState('Acme Customer Portal')
-  const [welcome, setWelcome] = useState('Track your requests, project progress and meetings in one place.')
-  const [color, setColor] = useState('accent')
-  const [saved, setSaved] = useState(false)
-  const [flash, flashNode] = useFlash()
-  const swatch = { accent: 'var(--color-primary)', crm: PRODUCTS[0].color, pay: PRODUCTS[1].color }
+  const { brand, sections } = usePortalSettings()
+  const requests = portalRequests(useRequests(), 'Rossi Labs').filter((r) => r.status !== 'resolved')
+  const file = useRef(null)
+  const set = (patch) => patchPortal('brand', patch)
+  const color = brandColor(brand) ?? 'var(--color-primary)'
+  const onLogo = (e) => {
+    const f = e.target.files?.[0]
+    if (!f) return
+    if (!/^image\/(png|svg\+xml|jpeg)$/.test(f.type)) return toast('Choose an SVG, PNG or JPG file')
+    const reader = new FileReader()
+    reader.onload = () => { set({ logo: reader.result }); toast('Logo replaced') }
+    reader.readAsDataURL(f)
+  }
+  const Logo = ({ lg }) => (brand.logo
+    ? <img src={brand.logo} alt="" className={cx('pa-logo', lg && 'lg')} style={{ objectFit: 'contain', background: 'none' }} />
+    : <span className={cx('pa-logo', lg && 'lg')} style={{ background: color }}>A</span>)
 
   return (
     <div>
-      <PageHeader title="Portal branding" subtitle="How the portal looks to your clients. Uses your workspace logo by default."
-        actions={<Button variant="primary" icon={saved ? CircleCheck : undefined} onClick={() => { setSaved(true); setTimeout(() => setSaved(false), 1800) }}>{saved ? 'Saved' : 'Save changes'}</Button>} />
+      <PageHeader title="Portal branding" subtitle={`How the portal looks to your clients. ${APPLY_HINT}`} actions={<OpenPortalButton primary />} />
       <div className="grid g2">
         <div className="stack">
           <Panel title="Identity">
             <div className="stack">
-              <div className="row"><span className="pa-logo lg">A</span><div className="grow"><div className="small strong">Logo</div><div className="xs muted">SVG or PNG, at least 128 px</div></div><Button size="sm" icon={Upload} onClick={() => flash('Choose an SVG or PNG. The new logo shows in the portal, emails and sign-in page.')}>Replace</Button></div>
-              <Field label="Portal name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-              <Field label="Welcome text"><Input value={welcome} onChange={(e) => setWelcome(e.target.value)} /></Field>
+              <div className="row"><Logo lg /><div className="grow"><div className="small strong">Logo</div><div className="xs muted">SVG or PNG, at least 128 px</div></div>
+                {brand.logo && <Button size="sm" variant="ghost" onClick={() => set({ logo: null })}>Remove</Button>}
+                <Button size="sm" icon={Upload} onClick={() => file.current?.click()}>Replace logo</Button>
+                <input ref={file} type="file" accept="image/png,image/svg+xml,image/jpeg" hidden onChange={onLogo} />
+              </div>
+              <Field label="Portal name"><Input value={brand.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+              <Field label="Welcome text" hint="Shown on the sign-in page."><Input value={brand.welcome} onChange={(e) => set({ welcome: e.target.value })} /></Field>
               <Field label="Brand color">
-                <div className="row">
-                  {Object.entries(swatch).map(([k, v]) => (
-                    <button key={k} aria-label={k} className={cx('pa-swatch', color === k && 'on')} style={{ background: v }} onClick={() => setColor(k)} />
+                <div className="row wrap">
+                  {Object.entries(BRAND_COLORS).map(([k, c]) => (
+                    <button key={k} type="button" aria-label={c.label} aria-pressed={brand.color === k} title={c.label} className={cx('pa-swatch', brand.color === k && 'on')} style={{ background: c.value ?? 'var(--color-primary)' }} onClick={() => set({ color: k })} />
                   ))}
-                  <span className="xs muted">{color === 'accent' ? 'Workspace accent' : color === 'crm' ? 'Acme CRM' : 'Acme Pay'}</span>
+                  <label className={cx('pa-swatch pa-swatch--custom', brand.color === 'custom' && 'on')} style={{ background: brand.custom }} title="Custom color">
+                    <input type="color" aria-label="Custom color" value={brand.custom} onChange={(e) => set({ color: 'custom', custom: e.target.value })} />
+                  </label>
+                  <span className="xs muted">{brand.color === 'custom' ? <>Custom <span className="ez-mono">{brand.custom}</span></> : BRAND_COLORS[brand.color]?.label}</span>
                 </div>
               </Field>
             </div>
           </Panel>
           <Panel title="Domain and email">
             <div className="stack">
-              <Field label="Custom domain"><Input defaultValue="portal.acme.com" /></Field>
-              <Field label="Emails sent from" hint="Invites, sign-in links and notifications."><Input defaultValue="support@acme.com" /></Field>
-              <div className="row between small"><span>Hide "Powered by EzyDesk"</span><Switch on /></div>
+              <Field label="Custom domain"><Input value={brand.domain} onChange={(e) => set({ domain: e.target.value })} /></Field>
+              <Field label="Emails sent from" hint="Invites, sign-in links and notifications."><Input value={brand.from} onChange={(e) => set({ from: e.target.value })} /></Field>
+              <div className="row between small"><span>Hide "Powered by EzyDesk"</span><Switch on={brand.hidePowered} label="Hide Powered by EzyDesk" onChange={(v) => set({ hidePowered: v })} /></div>
             </div>
           </Panel>
         </div>
-        <Panel title="Preview" actions={<span className="ez-meta">portal.acme.com</span>}>
-          <div className="pa-preview" style={{ '--pa-brand': swatch[color] }}>
-            <div className="pa-preview-top"><span className="pa-logo" style={{ background: 'var(--pa-brand)' }}>A</span><b className="small truncate">{name}</b><span className="grow" /><Avatar name="Marco Rossi" size={24} /></div>
+        <Panel title="Preview" actions={<span className="ez-meta">{brand.domain}</span>}>
+          <div className="pa-preview" style={{ '--pa-brand': color }}>
+            <div className="pa-preview-top"><Logo /><b className="small truncate">{brand.name || 'Client portal'}</b><span className="grow" /><Avatar name="Marco Rossi" size={24} /></div>
             <div className="pa-hero">
-              <div className="strong">Welcome back, Marco</div>
-              <div className="small muted">{welcome}</div>
-              <div className="pa-search"><Search strokeWidth={1.8} size={14} aria-hidden="true" />Search help articles</div>
+              <div className="strong">{reqLabel()}</div>
+              <div className="small muted">Everything Rossi Labs has asked Acme.</div>
             </div>
             <div className="pa-preview-body">
-              <div className="pa-pv-row"><span>Open {reqLabel().toLowerCase()}</span><b className="ez-mono">3</b></div>
-              <div className="pa-pv-row"><span>Next meeting</span><span className="xs muted ez-mono">Thu 19 Nov, 15:00 CET</span></div>
+              {sections.req && <div className="pa-pv-row"><span>Open {reqLabel().toLowerCase()}</span><b className="ez-mono">{requests.length}</b></div>}
+              {sections.meet && <div className="pa-pv-row"><span>Next meeting</span><span className="xs muted ez-mono">{UPCOMING[0].when.replace(/–[\d:]+/, '')}</span></div>}
               <div className="pa-btn" style={{ background: 'var(--pa-brand)' }}>New {reqLabel().toLowerCase().replace(/s$/, '')}</div>
+              {!brand.hidePowered && <div className="xs muted">Powered by EzyDesk</div>}
             </div>
           </div>
-          <div className="row pa-note"><Button size="sm" icon={Eye} onClick={() => openPortal()}>Open the portal</Button></div>
+          <div className="xs muted pa-note">Sign-in page: "{brand.welcome}"</div>
         </Panel>
       </div>
-      {flashNode}
     </div>
   )
 }

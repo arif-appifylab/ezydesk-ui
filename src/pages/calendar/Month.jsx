@@ -5,7 +5,7 @@ import { CALENDARS, TODAY_DATE, dateOf, sameDay, monthCells, fmtH } from './data
 
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const MAX = 3 // items listed per cell before "+N more"
-const tone = (cal) => CALENDARS.find((c) => c.id === cal).tone
+const tone = (cal) => CALENDARS.find((c) => c.id === cal)?.tone ?? 'accent'
 const order = (a, b) => (a.kind === 'allday' ? -1 : a.start) - (b.kind === 'allday' ? -1 : b.start)
 
 function MonthChip({ e, onOpen }) {
@@ -16,7 +16,7 @@ function MonthChip({ e, onOpen }) {
   if (e.kind === 'task') {
     return (
       <button className={`cal-mchip cal-mtask ${e.done ? 'done' : ''}`} title={`${fmtH(e.start)} ${e.title} · task block`} onClick={() => onOpen(e.id)}>
-        <CheckSquare size={10} strokeWidth={2.2} aria-hidden="true" className="cal-mtask-ic" />
+        <CheckSquare size={12} strokeWidth={1.8} aria-hidden="true" className="cal-mtask-ic" />
         <span className="cal-mtime">{fmtH(e.start)}</span>
         <span className="truncate">{e.title}</span>
       </button>
@@ -52,7 +52,7 @@ export default function Month({ off, events, onOpen, onPickDay }) {
   return (
     <div className="cal-month">
       <div className="cal-month-head">{DOW.map((d) => <span key={d} className="xs muted">{d}</span>)}</div>
-      <div className="cal-month-grid" style={{ gridTemplateRows: `repeat(${rows}, minmax(112px, 1fr))` }}>
+      <div className="cal-month-grid" style={{ gridTemplateRows: `repeat(${rows}, minmax(var(--cal-mrow, 112px), 1fr))` }}>
         {cells.map((d, i) => {
           const items = byDay(d)
           const out = d.getMonth() !== first.getMonth()
@@ -64,10 +64,11 @@ export default function Month({ off, events, onOpen, onPickDay }) {
             <div key={d.toISOString()} className={`cal-mcell ${out ? 'out' : ''} ${col >= 5 ? 'weekend' : ''}`}>
               <button className={`cal-mday ${today ? 'today' : ''}`} onClick={() => onPickDay(d)}
                 aria-label={`Open week of ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`}>{label}</button>
-              {shown.map((e) => <MonthChip key={e.id} e={e} onOpen={open} />)}
+              {shown.map((e, n) => <span key={e.id} className={n ? 'cal-mextra' : undefined} style={{ display: 'contents' }}><MonthChip e={e} onOpen={open} /></span>)}
               {items.length > MAX && (
                 <button className="cal-mmore" onClick={() => setMore(more === i ? null : i)}>+{items.length - MAX} more</button>
               )}
+              {items.length > 1 && items.length <= MAX && <button className="cal-mmore cal-mmore-narrow" onClick={() => setMore(more === i ? null : i)}>+{items.length - 1} more</button>}
               {more === i && (
                 <div ref={pop} className="popover cal-mpop" role="dialog" aria-label={`Events on ${d.toDateString()}`}
                   style={{ [row >= rows - 2 ? 'bottom' : 'top']: 0, [col >= 5 ? 'right' : 'left']: 0 }}>

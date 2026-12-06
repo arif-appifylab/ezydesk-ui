@@ -96,19 +96,6 @@ body { margin: 0; }
 .adm-imp .vela-btn--ghost { color: var(--text-strong); }
 .adm-imp .vela-btn--ghost:hover { background: color-mix(in srgb, var(--color-warning) 14%, transparent); }
 
-/* ---------- toasts (bottom left) ---------- */
-.adm-toasts { position: fixed; left: var(--space-6); bottom: var(--space-6); z-index: var(--z-toast); display: flex; flex-direction: column; gap: var(--space-2); pointer-events: none; width: min(420px, calc(100vw - var(--space-8))); }
-.adm-toast { pointer-events: auto; }
-.adm-toast > svg { flex: none; color: var(--c-success-500); }
-.adm-toast--bad > svg { color: var(--c-danger-500); }
-.adm-toast--info > svg { color: var(--c-info-500); }
-.adm-toast__close { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; opacity: 0.7; cursor: pointer; }
-.adm-toast__close:hover { opacity: 1; }
-@media (prefers-reduced-motion: no-preference) {
-  .adm-toast { animation: adm-toast-in var(--duration-normal) var(--ease-out); }
-  @keyframes adm-toast-in { from { opacity: 0; transform: translateY(8px); } }
-}
-
 /* ---------- mobile drawer ---------- */
 .adm-scrim { position: fixed; inset: 0; z-index: var(--z-overlay); background: color-mix(in srgb, var(--c-neutral-950) 45%, transparent); }
 .adm-drawer { position: fixed; top: 0; bottom: 0; left: 0; z-index: var(--z-modal); display: flex; max-width: calc(100vw - var(--space-12)); box-shadow: var(--shadow-xl); }
@@ -137,5 +124,4 @@ body { margin: 0; }
   .adm-content { padding: var(--space-5) var(--space-4) var(--space-10); }
   .adm-imp { flex-wrap: wrap; padding: var(--space-2) var(--space-3); }
   .adm-imp__open { display: none; }
-  .adm-toasts { left: var(--space-3); bottom: var(--space-3); width: calc(100vw - var(--space-6)); }
 }

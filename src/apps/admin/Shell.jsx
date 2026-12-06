@@ -4,18 +4,23 @@
 // Admin-only pieces live in admin-shell.css (prefix adm-).
 //
 // Exports for pages:
-//   useImpersonation() -> { active, start(org, reason), stop(), log }
-//     active: { org, reason, by, startedAt } | null   (org = an ORGS entry from data.js)
-//     log: impersonation sessions started in this tab, newest first: { id, org, reason, by, startedAt, endedAt }
-//   toast(text, tone?)  -> shows a short confirmation at the bottom left (tone: 'ok' | 'bad' | 'info')
+//   useImpersonation() -> { active, start(org, { reason, ticket, minutes, access, notify, basis }), stop(), log }
+//     active: { org, reason, ticket, by, startedAt, access, minutes, notify } | null   (org = an ORGS entry from data.js)
+//     log: impersonation sessions started in this tab, newest first: { id, org, reason, by, startedAt, endedAt, access, minutes }
+//     Start sessions through <ImpersonateDialog> (admin-kit.jsx) so every page asks the same questions.
+//   toast(text, action?)  -> the one app toast (pages/settings/toast.js, .ez-toast bottom left).
+//     action: { label, onClick } adds a button; a tone string from older calls is accepted and ignored.
+//   toastUndo(text, undo) -> toast with an Undo button, for reversible actions.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Search, Sun, Moon, ChevronRight, Check, X, ExternalLink, Eye, LogOut, ShieldUser, CornerDownLeft, Bell,
-  PanelLeftClose, PanelLeftOpen, Menu as MenuIcon, CircleAlert, Info, TriangleAlert, LifeBuoy, ShieldAlert, CreditCard,
+  Search, Sun, Moon, ChevronRight, X, ExternalLink, Eye, LogOut, ShieldUser, CornerDownLeft, Bell,
+  PanelLeftClose, PanelLeftOpen, Menu as MenuIcon, TriangleAlert, LifeBuoy, ShieldAlert, CreditCard, Receipt,
 } from 'lucide-react'
 import { ADMIN_GROUPS, ADMIN_SECTIONS, findAdminSection, adminPages } from './nav'
-import { ORGS, STAFF_ME } from './data'
+import { STAFF_ME } from './data'
+import { toast as appToast, toastUndo as appToastUndo } from '../../pages/settings/toast'
+import { useOrgs, useNavCounts, logAudit, nowLabel, impPolicyStore } from './store'
 import { cx } from '../../components/ui'
 import './admin-shell.css'
 
@@ -41,44 +46,35 @@ const ls = {
 }
 
 const impStore = createStore({ active: ss.get('ezy-admin-imp'), log: ss.get('ezy-admin-imp-log') ?? [] })
-const stamp = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+const minutesLeft = (session) => Math.max(0, Math.ceil(session.minutes - (Date.now() - session.startedMs) / 60000))
 
+function startSession(org, opts) {
+  const o = typeof opts === 'string' ? { reason: opts } : (opts ?? {})
+  const policy = impPolicyStore.get()
+  const minutes = Math.min(Number(o.minutes) || 30, policy.maxMinutes)
+  const access = org.status === 'suspended' ? 'Read-only' : (o.access ?? (policy.readOnly ? 'Read-only' : 'Read and write'))
+  const session = { id: `imp-${Date.now()}`, org: { id: org.id, name: org.name, domain: org.domain, owner: org.owner }, reason: o.reason?.trim() || 'Support request', ticket: o.ticket?.trim() || null, by: STAFF_ME.name,
+    startedAt: nowLabel(), startedMs: Date.now(), endedAt: null, access, minutes, notify: o.notify ?? policy.notify }
+  impStore.set((st) => ({ active: session, log: [session, ...st.log.map((l) => (l.endedAt ? l : { ...l, endedAt: nowLabel() }))] }))
+  logAudit({ action: 'Impersonated', org: org.id, target: `${org.owner} (owner)`, reason: session.ticket ? `${session.ticket} · ${session.reason}` : session.reason,
+    after: { ticket: session.ticket ?? 'none', mode: access.toLowerCase(), max_length: `${minutes} min`, access: o.basis ?? 'customer grant', owner_notified: session.notify ? 'yes' : 'no' } })
+  return session
+}
+function stopSession(why = 'ended by staff') {
+  const cur = impStore.get().active
+  if (!cur) return
+  impStore.set((st) => ({ active: null, log: st.log.map((l) => (l.id === cur.id ? { ...l, endedAt: nowLabel() } : l)) }))
+  logAudit({ action: 'Impersonation ended', org: cur.org.id, target: `${cur.org.owner} (owner)`, reason: cur.reason, detail: `Session ${why}` })
+}
 export function useImpersonation() {
   const s = useSyncExternalStore(impStore.subscribe, impStore.get)
-  const start = useCallback((org, reason) => {
-    const session = { id: `imp-${Date.now()}`, org, reason: reason?.trim() || 'Support request', by: STAFF_ME.name, startedAt: `Today ${stamp()}`, endedAt: null }
-    impStore.set((st) => ({ active: session, log: [session, ...st.log.map((l) => (l.endedAt ? l : { ...l, endedAt: `Today ${stamp()}` }))] }))
-  }, [])
-  const stop = useCallback(() => {
-    impStore.set((st) => ({ active: null, log: st.log.map((l) => (st.active && l.id === st.active.id ? { ...l, endedAt: `Today ${stamp()}` } : l)) }))
-  }, [])
-  return { active: s.active, log: s.log, start, stop }
+  return { active: s.active, log: s.log, start: startSession, stop: stopSession }
 }
 impStore.subscribe(() => { const s = impStore.get(); ss.set('ezy-admin-imp', s.active); ss.set('ezy-admin-imp-log', s.log) })
 
-const toastStore = createStore([])
-export function toast(text, tone = 'ok') {
-  const id = Math.random().toString(36).slice(2)
-  toastStore.set((t) => [...t.slice(-2), { id, text, tone }])
-  setTimeout(() => toastStore.set((t) => t.filter((x) => x.id !== id)), 4200)
-}
-const TOAST_ICON = { ok: Check, bad: CircleAlert, info: Info }
-function Toasts() {
-  const items = useSyncExternalStore(toastStore.subscribe, toastStore.get)
-  return (
-    <div className="adm-toasts" role="status" aria-live="polite">
-      {items.map((t) => {
-        const Icon = TOAST_ICON[t.tone] ?? Check
-        return (
-          <div key={t.id} className={cx('ez-toast', 'adm-toast', `adm-toast--${t.tone}`)}>
-            <Icon size={16} strokeWidth={SW} aria-hidden="true" /><span className="adm-grow">{t.text}</span>
-            <button className="adm-toast__close" aria-label="Dismiss" onClick={() => toastStore.set((x) => x.filter((y) => y.id !== t.id))}><X size={14} strokeWidth={SW} /></button>
-          </div>
-        )
-      })}
-    </div>
-  )
-}
+/* The one toast (shared with the dashboard): .ez-toast, bottom left. */
+export const toast = (text, action) => appToast(text, action && typeof action === 'object' ? action : undefined)
+export const toastUndo = appToastUndo
 
 /* ================= navigation model ================= */
 const SECTIONS = ADMIN_GROUPS.map((g) => ({
@@ -93,9 +89,9 @@ const ALL_ITEMS = SECTIONS.flatMap((g) => g.items)
 const groupOf = (sid) => SECTIONS.find((g) => g.sections.includes(sid)) ?? SECTIONS[0]
 
 /* Sidebar counts stay quiet: only the queues someone has to work today. */
-const COUNT_PAGES = ['dashboard/alerts', 'support/inbox', 'security/abuse']
-const sectionCount = (it) => it.pages.filter((p) => COUNT_PAGES.includes(p.key)).reduce((n, p) => n + (p.count ?? 0), 0) || null
-const pageCount = (p) => (COUNT_PAGES.includes(p.key) ? p.count : null)
+const COUNT_PAGES = ['dashboard/alerts', 'support/inbox', 'security/abuse', 'staff/approvals']
+const sectionCountIn = (counts) => (it) => it.pages.filter((p) => COUNT_PAGES.includes(p.key)).reduce((n, p) => n + (counts[p.key] ?? 0), 0) || null
+const pageCountIn = (counts) => (p) => (COUNT_PAGES.includes(p.key) ? counts[p.key] || null : null)
 
 function useMedia(query) {
   const [on, setOn] = useState(() => window.matchMedia(query).matches)
@@ -132,6 +128,8 @@ function Brand({ compact }) {
 }
 
 function Sidebar({ sectionId, activeKey, onNavigate, onCollapse, onClose, theme, onToggleTheme, className }) {
+  const counts = useNavCounts()
+  const sectionCount = sectionCountIn(counts); const pageCount = pageCountIn(counts)
   const [expanded, setExpanded] = useState(() => new Set([sectionId]))
   useEffect(() => { setExpanded((s) => (s.has(sectionId) ? s : new Set(s).add(sectionId))) }, [sectionId])
   const toggle = (id) => setExpanded((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
@@ -197,6 +195,8 @@ function Sidebar({ sectionId, activeKey, onNavigate, onCollapse, onClose, theme,
 
 /* ================= sidebar (collapsed rail) ================= */
 function Rail({ sectionId, activeKey, onExpand }) {
+  const counts = useNavCounts()
+  const sectionCount = sectionCountIn(counts); const pageCount = pageCountIn(counts)
   const [fly, setFly] = useState(null) // { id, top, left, sticky }
   const timer = useRef(0)
   const flyRef = useRef(null)
@@ -264,6 +264,9 @@ function Rail({ sectionId, activeKey, onExpand }) {
 
 /* ================= topbar pieces ================= */
 function Crumb({ section, page }) {
+  const [orgs] = useOrgs()
+  const [params] = useSearchParams()
+  const openOrg = section.id === 'orgs' && orgs.find((o) => o.id === params.get('org'))
   const item = ALL_ITEMS.find((i) => i.id === section.id)
   const cur = item.pages.find((p) => p.slug === page)
   const group = groupOf(section.id)
@@ -274,7 +277,9 @@ function Crumb({ section, page }) {
       {group.items.length > 1 && <span className="vela-breadcrumb__sep adm-crumb__group" aria-hidden="true"><ChevronRight strokeWidth={SW} /></span>}
       {multi ? <Link to={item.to} className="adm-crumb__section adm-truncate">{item.label}</Link> : <span className="vela-breadcrumb__current adm-truncate" aria-current="page">{item.label}</span>}
       {multi && cur && <span className="vela-breadcrumb__sep adm-crumb__section" aria-hidden="true"><ChevronRight strokeWidth={SW} /></span>}
-      {multi && cur && <span className="vela-breadcrumb__current adm-truncate" aria-current="page">{cur.label}</span>}
+      {multi && cur && (openOrg ? <Link to={cur.to} className="adm-crumb__section adm-truncate">{cur.label}</Link> : <span className="vela-breadcrumb__current adm-truncate" aria-current="page">{cur.label}</span>)}
+      {openOrg && <span className="vela-breadcrumb__sep" aria-hidden="true"><ChevronRight strokeWidth={SW} /></span>}
+      {openOrg && <span className="vela-breadcrumb__current adm-truncate" aria-current="page">{openOrg.name}</span>}
     </nav>
   )
 }
@@ -285,6 +290,7 @@ const initials = (n) => n.split(/\s+/).filter((w) => /^[a-z0-9]/i.test(w)).slice
 
 function AdminSearch({ compact }) {
   const navigate = useNavigate()
+  const [ORGS] = useOrgs()
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const [cur, setCur] = useState(0)
@@ -303,7 +309,7 @@ function AdminSearch({ compact }) {
       .map((o) => ({ kind: 'org', label: o.name, sub: o.domain, to: `/orgs/all?org=${o.id}` }))
     const pages = PAGE_INDEX.filter((p) => !s || `${p.label} ${p.sub}`.toLowerCase().includes(s)).slice(0, s ? 8 : 4)
     return [...orgs, ...pages]
-  }, [q])
+  }, [q, ORGS])
   useEffect(() => setCur(0), [q])
   const go = (r) => { navigate(r.to); setOpen(false); setQ(''); input.current?.blur() }
   const onKey = (e) => {
@@ -350,16 +356,21 @@ function AdminSearch({ compact }) {
   )
 }
 
-const NOTIFS = [
-  { id: 'a1', icon: TriangleAlert, text: 'Northwind health dropped to 38', time: '12m', to: '/orgs/at-risk' },
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+const notifsFor = (counts) => [
+  { id: 'a1', icon: TriangleAlert, text: 'Northwind health dropped to 38', time: '12m', to: '/orgs/all?org=northwind' },
   { id: 'a2', icon: CreditCard, text: 'SSLCommerz IPN callbacks delayed', time: '40m', to: '/payments/gateways' },
-  { id: 'a3', icon: ShieldAlert, text: '3 abuse reports need review', time: '1h', to: '/security/abuse' },
-  { id: 'a4', icon: LifeBuoy, text: '7 orgs waiting in the support inbox', time: '2h', to: '/support/inbox' },
-]
+  { id: 'a5', icon: Receipt, text: 'Hoshi payment failed: card expired', time: '2d', to: '/billing/recovery' },
+  counts['security/abuse'] > 0 && { id: 'a3', icon: ShieldAlert, text: `${plural(counts['security/abuse'], 'abuse report needs', 'abuse reports need')} review`, time: '1h', to: '/security/abuse' },
+  counts['support/inbox'] > 0 && { id: 'a4', icon: LifeBuoy, text: `${plural(counts['support/inbox'], 'support request is', 'support requests are')} waiting`, time: '2h', to: '/support/inbox' },
+].filter(Boolean)
 function Notifications() {
   const navigate = useNavigate()
   const pop = usePop()
-  const [unread, setUnread] = useState(() => new Set(NOTIFS.slice(0, 3).map((n) => n.id)))
+  const NOTIFS = notifsFor(useNavCounts())
+  const [read, setRead] = useState(() => new Set(['a4']))
+  const unread = new Set(NOTIFS.filter((n) => !read.has(n.id)).map((n) => n.id))
+  const markRead = (ids) => setRead((r) => new Set([...r, ...ids]))
   return (
     <div className="adm-pop" ref={pop.ref}>
       <button className="vela-iconbtn adm-bell" aria-label={unread.size ? `Notifications, ${unread.size} unread` : 'Notifications'} aria-expanded={pop.open} onClick={() => pop.setOpen((o) => !o)}>
@@ -369,13 +380,13 @@ function Notifications() {
         <div className="ez-menu adm-pop__menu adm-notifs">
           <div className="adm-notifs__head">
             <span className="ez-section-title">Notifications</span>
-            <button className="vela-btn vela-btn--link vela-btn--sm" disabled={!unread.size} onClick={() => setUnread(new Set())}>Mark all read</button>
+            <button className="vela-btn vela-btn--link vela-btn--sm" disabled={!unread.size} onClick={() => markRead(NOTIFS.map((n) => n.id))}>Mark all read</button>
           </div>
           {NOTIFS.map((n) => {
             const Icon = n.icon
             return (
               <button key={n.id} className={cx('ez-menu__item', 'adm-notif', unread.has(n.id) && 'adm-notif--unread')}
-                onClick={() => { setUnread((s) => { const x = new Set(s); x.delete(n.id); return x }); pop.setOpen(false); navigate(n.to) }}>
+                onClick={() => { markRead([n.id]); pop.setOpen(false); navigate(n.to) }}>
                 <Icon strokeWidth={SW} aria-hidden="true" />
                 <span className="adm-grow adm-truncate">{n.text}</span>
                 <span className="ez-row__time">{n.time}</span>
@@ -407,8 +418,6 @@ function StaffMenu({ theme, onToggleTheme }) {
           <Link className="ez-menu__item" to="/staff/members"><ShieldUser strokeWidth={SW} aria-hidden="true" />My staff profile</Link>
           <button className="ez-menu__item" onClick={onToggleTheme}>{theme === 'dark' ? <Sun strokeWidth={SW} aria-hidden="true" /> : <Moon strokeWidth={SW} aria-hidden="true" />}{theme === 'dark' ? 'Light theme' : 'Dark theme'}</button>
           <a className="ez-menu__item" href="index.html" target="_blank" rel="noreferrer"><ExternalLink strokeWidth={SW} aria-hidden="true" />Open EzyDesk dashboard</a>
-          <div className="ez-menu__sep" />
-          <button className="ez-menu__item" onClick={() => toast('Signed out of the demo. Nothing was changed.', 'info')}><LogOut strokeWidth={SW} aria-hidden="true" />Sign out</button>
         </div>
       )}
     </div>
@@ -417,16 +426,26 @@ function StaffMenu({ theme, onToggleTheme }) {
 
 function ImpersonationBanner() {
   const { active, stop } = useImpersonation()
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (!active) return
+    const check = () => {
+      if (minutesLeft(active) <= 0) { stop('ended automatically at the time limit'); toast(`Impersonation of ${active.org.name} ended: time limit reached`) } else tick((n) => n + 1)
+    }
+    const id = setInterval(check, 15000); check()
+    return () => clearInterval(id)
+  }, [active, stop])
   if (!active) return null
+  const left = minutesLeft(active)
   return (
     <div className="adm-imp" role="region" aria-label="Impersonation session">
       <Eye className="adm-imp__icon" size={16} strokeWidth={SW} aria-hidden="true" />
       <span className="adm-imp__text">
-        <span>Viewing as <b>{active.org.name}</b></span>
-        <span className="adm-imp__reason adm-truncate">· {active.reason}</span>
-        <span className="adm-imp__meta">· started <span className="ez-mono">{active.startedAt.replace('Today ', '')}</span> by {active.by.split(' ')[0]} · every action is logged</span>
+        <span>Viewing as <b>{active.org.name}</b> · {active.access ?? 'Read-only'}</span>
+        <span className="adm-imp__reason adm-truncate">· {active.ticket ? `${active.ticket} · ` : ''}{active.reason}</span>
+        <span className="adm-imp__meta">· started <span className="ez-mono">{active.startedAt.replace('Today ', '')}</span> by {active.by.split(' ')[0]} · ends in <span className="ez-mono">{left} min</span> · logged</span>
       </span>
-      <a className="vela-btn vela-btn--ghost vela-btn--sm adm-imp__open" href="index.html" target="_blank" rel="noreferrer">Open their workspace<ExternalLink strokeWidth={SW} aria-hidden="true" /></a>
+      {active.org.id === 'acme' && <a className="vela-btn vela-btn--ghost vela-btn--sm adm-imp__open" href="index.html" target="_blank" rel="noreferrer">Open their workspace<ExternalLink strokeWidth={SW} aria-hidden="true" /></a>}
       <button className="vela-btn vela-btn--secondary vela-btn--sm" onClick={() => { stop(); toast(`Impersonation of ${active.org.name} ended`) }}><LogOut strokeWidth={SW} aria-hidden="true" />End session</button>
     </div>
   )
@@ -469,7 +488,7 @@ export default function Shell({ section, page, theme, onToggleTheme, children })
               <StaffMenu theme={theme} onToggleTheme={onToggleTheme} />
             </div>
           </header>
-          <main className="ez-content adm-content" id="adm-main" tabIndex={-1} key={activeKey}>{children}</main>
+          <main className="ez-content adm-content" id="adm-main" tabIndex={-1}>{children}</main>
         </div>
 
         {mobile && drawer && (<>
@@ -479,7 +498,6 @@ export default function Shell({ section, page, theme, onToggleTheme, children })
           </div>
         </>)}
       </div>
-      <Toasts />
     </div>
   )
 }

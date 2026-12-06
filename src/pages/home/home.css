@@ -137,3 +137,22 @@
   .home-tp-linked { flex-wrap: wrap; }
   .home-tp-linked > .vela-btn { width: 100%; justify-content: center; }
 }
+
+/* Quick capture hint: a keyboard shortcut, so not shown on touch devices */
+@media (hover: none), (pointer: coarse) { .home-kbd-hint { display: none; } }
+
+/* Task panel: editable due date, reminder, assignee and link */
+.home-tp-due { display: inline-flex; gap: var(--space-2); flex-wrap: wrap; }
+.home-tp-due .vela-input { width: auto; height: var(--control-sm); }
+.home-tp-open { display: flex; justify-content: flex-end; }
+.home-tp-open.home-linked { justify-content: flex-start; }
+.home-tp-sec .home-linksearch__list { position: static; margin-top: var(--space-1); }
+
+/* Quick capture preview ("Will add Tomorrow 15:00 · Urgent"), team queue note, plan source line */
+.home-quick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-5) var(--space-2); }
+.home-queue-note { margin: 0; padding: var(--space-2) var(--space-5); border-top: 1px solid var(--border-subtle); }
+.home-plan-out { margin-bottom: var(--space-2-5); }
+.home-plan-src { margin-top: var(--space-2-5); }
+.home-plan-src a, .home-ai a { color: var(--text-link); }
+.home-clash { display: flex; align-items: center; gap: var(--space-2-5); margin-bottom: var(--space-3); }
+.home-clash > .grow { min-width: 0; }

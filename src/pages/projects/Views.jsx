@@ -7,51 +7,53 @@ import {
 import {
   PageHeader, Button, Chip, Avatar, Tabs, Segmented, Table, Input, Select, Panel, Progress, Empty, KpiRow, Modal, Field,
 } from '../../components/ui'
-import { SPACES, TYPES, CARDS, TRIAGE, ROADMAP, GOALS, WORKLOAD } from './data'
-import CardDrawer, { fmtDate, TypeLabel } from './CardDrawer'
-import { nextCardId } from './Space'
+import { SPACES, TRIAGE, ROADMAP, GOALS, WORKLOAD } from './data'
+import CardDrawer, { fmtDate } from './CardDrawer'
+import { LabelChips } from './pickers'
+import { useBoards, addCard, ME } from './store'
 import { useToast, cardHref } from './toast'
+import { newLabel } from '../../data/workspace'
 
 const SPACE_SLUG = Object.fromEntries(Object.entries(SPACES).map(([k, v]) => [v.name, k]))
 
-const DONE = ['Done', 'Deployed', 'Released', 'Resolved']
 const SW = 1.8
 
 /* ---------------- Everything ---------------- */
 export function Everything() {
-  const [cards, setCards] = useState(CARDS)
+  const { boards, cards: all } = useBoards()
+  const cards = useMemo(() => all.filter((c) => !c.archived), [all])
+  const boardOf = (c) => boards.find((b) => b.id === c.space)
   const [view, setView] = useState('all')
   const [q, setQ] = useState('')
-  const [space, setSpace] = useState('All spaces')
+  const [space, setSpace] = useState('All boards')
   const [group, setGroup] = useState('space')
   const [openId, setOpenId] = useState(null)
   const [newOpen, setNewOpen] = useState(false)
-  const [form, setForm] = useState({ title: '', space: 'Web App', type: 'Feature' })
+  const [form, setForm] = useState({ title: '', space: boards[0].name })
   const [toast, show] = useToast()
   const create = () => {
-    const slug = SPACE_SLUG[form.space]
-    const id = nextCardId(SPACES[slug].key, cards)
-    setCards((cs) => [...cs, { id, space: slug, status: SPACES[slug].statuses[0], type: form.type, title: form.title.trim(), assignee: null, priority: 'Medium', points: 0, tags: [], subtasks: [], comments: [] }])
+    const b = boards.find((x) => x.name === form.space) ?? boards[0]
+    const id = addCard(b.id, null, form.title.trim())
     setNewOpen(false)
-    show(`${id} created in ${form.space} · ${SPACES[slug].statuses[0]}`, { label: 'Open', onClick: () => setOpenId(id) })
+    show(`${id} created in ${b.name}`, { label: 'Open', onClick: () => setOpenId(id) })
   }
 
   const rows = useMemo(() => cards.filter((c) =>
-    (view === 'all' || (view === 'mine' && c.assignee === 'Rafi Hasan') || (view === 'open' && !DONE.includes(c.status)) || (view === 'customer' && c.ticket)) &&
-    (space === 'All spaces' || SPACES[c.space].name === space) &&
-    (!q || c.title.toLowerCase().includes(q.toLowerCase()) || c.id.toLowerCase().includes(q.toLowerCase()))), [cards, view, q, space])
+    (view === 'all' || (view === 'mine' && c.members.includes(ME)) || (view === 'open' && !c.done) || (view === 'customer' && c.ticket)) &&
+    (space === 'All boards' || boards.find((b) => b.id === c.space)?.name === space) &&
+    (!q || c.title.toLowerCase().includes(q.toLowerCase()) || c.id.toLowerCase().includes(q.toLowerCase()))), [cards, boards, view, q, space])
 
   const groups = group === 'space'
-    ? Object.keys(SPACES).map((k) => [SPACES[k].name, rows.filter((r) => r.space === k)])
-    : group === 'type'
-      ? Object.keys(TYPES).map((t) => [t, rows.filter((r) => r.type === t)])
+    ? boards.map((b) => [b.name, rows.filter((r) => r.space === b.id)])
+    : group === 'label'
+      ? [...new Set(rows.map((r) => r.type || 'No label'))].map((t) => [t, rows.filter((r) => (r.type || 'No label') === t)])
       : [['Unassigned', rows.filter((r) => !r.assignee)], ...[...new Set(rows.map((r) => r.assignee).filter(Boolean))].map((a) => [a, rows.filter((r) => r.assignee === a)])]
 
   const columns = [
     { key: 'id', label: 'ID', width: 80, render: (r) => <span className="ez-table__id">{r.id}</span> },
     { key: 'title', label: 'Title', render: (r) => <div className="truncate projects-title-cell">{r.title}</div> },
-    { key: 'type', label: 'Type', render: (r) => <TypeLabel type={r.type} /> },
-    { key: 'status', label: 'Status', render: (r) => <span className="small">{r.status}</span> },
+    { key: 'labels', label: 'Labels', render: (r) => <LabelChips board={boardOf(r)} ids={r.labels} max={2} /> },
+    { key: 'status', label: 'List', render: (r) => <span className="small">{r.status}</span> },
     { key: 'link', label: 'Linked', render: (r) => (r.ticket ? <span className="projects-linked"><Ticket strokeWidth={SW} aria-hidden="true" />{r.ticket}</span> : <span className="muted">—</span>) },
     { key: 'due', label: 'Due', align: 'right', render: (r) => <span className="ez-mono xs muted">{fmtDate(r.due) ?? '—'}</span> },
     { key: 'who', label: '', width: 40, render: (r) => (r.assignee ? <Avatar name={r.assignee} size={24} /> : null) },
@@ -59,8 +61,8 @@ export function Everything() {
 
   return (
     <div>
-      <PageHeader title="Everything" subtitle="All cards across every space and board"
-        actions={<><Button size="sm" onClick={() => show(`View saved: ${space}, ${{ all: 'all cards', open: 'open', customer: 'linked to requests', mine: 'me' }[view]}, grouped by ${group}`)}>Save view</Button><Button size="sm" variant="primary" icon={Plus} onClick={() => { setForm({ title: '', space: 'Web App', type: 'Feature' }); setNewOpen(true) }}>New card</Button></>} />
+      <PageHeader title="Everything" subtitle="All cards across every board"
+        actions={<><Button size="sm" onClick={() => show(`View saved: ${space}, ${{ all: 'all cards', open: 'open', customer: 'linked to requests', mine: 'me' }[view]}, grouped by ${group === 'space' ? 'board' : group}`)}>Save view</Button><Button size="sm" variant="primary" icon={Plus} onClick={() => { setForm({ title: '', space: boards[0].name }); setNewOpen(true) }}>{newLabel('boards')}</Button></>} />
       <Tabs value={view} onChange={setView} items={[
         { id: 'all', label: 'All cards' },
         { id: 'open', label: 'Open' },
@@ -69,10 +71,10 @@ export function Everything() {
       ]} />
       <div className="row wrap projects-filters">
         <div className="projects-search"><Input icon={Search} placeholder="Search all cards" aria-label="Search all cards" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        <div className="projects-space-sel"><Select aria-label="Space" value={space} onChange={(e) => setSpace(e.target.value)} options={['All spaces', ...Object.values(SPACES).map((s) => s.name)]} /></div>
+        <div className="projects-space-sel"><Select aria-label="Board" value={space} onChange={(e) => setSpace(e.target.value)} options={['All boards', ...boards.map((b) => b.name)]} /></div>
         <span className="grow" />
         <span className="small muted">Group by</span>
-        <Segmented value={group} onChange={setGroup} items={[{ id: 'space', label: 'Space' }, { id: 'type', label: 'Type' }, { id: 'assignee', label: 'Assignee' }]} />
+        <Segmented value={group} onChange={setGroup} items={[{ id: 'space', label: 'Board' }, { id: 'label', label: 'Label' }, { id: 'assignee', label: 'Assignee' }]} />
       </div>
       <div className="stack">
         {groups.filter(([, r]) => r.length).map(([name, r]) => (
@@ -82,16 +84,12 @@ export function Everything() {
         ))}
         {!rows.length && <Panel><Empty icon={Search} title="No cards match">Try another filter.</Empty></Panel>}
       </div>
-      {openId && <CardDrawer key={openId} card={cards.find((c) => c.id === openId)} onClose={() => setOpenId(null)}
-        onChange={(card) => setCards((cs) => cs.map((c) => (c.id === card.id ? card : c)))} />}
+      {openId && <CardDrawer key={openId} cardId={openId} onClose={() => setOpenId(null)} onOpenCard={setOpenId} />}
       <Modal open={newOpen} onClose={() => setNewOpen(false)} title="New card"
-        footer={<><Button onClick={() => setNewOpen(false)}>Cancel</Button><Button variant="primary" disabled={!form.title.trim()} onClick={create}>Create card</Button></>}>
+        footer={<><Button onClick={() => setNewOpen(false)}>Cancel</Button><Button variant="primary" disabled={!form.title.trim()} onClick={create}>{newLabel('boards', 'Create')}</Button></>}>
         <div className="stack">
           <Field label="Title"><Input autoFocus value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} placeholder="What needs doing?" /></Field>
-          <div className="grid g2">
-            <Field label="Space"><Select value={form.space} onChange={(e) => setForm((f) => ({ ...f, space: e.target.value }))} options={Object.values(SPACES).map((s) => s.name)} /></Field>
-            <Field label="Type"><Select value={form.type} onChange={(e) => setForm((f) => ({ ...f, type: e.target.value }))} options={Object.keys(TYPES)} /></Field>
-          </div>
+          <Field label="Board" hint="The card goes to the board's first list."><Select value={form.space} onChange={(e) => setForm((f) => ({ ...f, space: e.target.value }))} options={boards.map((b) => b.name)} /></Field>
         </div>
       </Modal>
       {toast}
@@ -103,16 +101,29 @@ export function Everything() {
 const SRC_ICON = { Chat: MessageSquare, Slack: Hash, Form: ClipboardList, 'Spike detection': Activity, Request: Ticket }
 
 export function Triage() {
+  const { boards } = useBoards()
+  // `type` is the label the card gets (the name of one of the board's labels).
   const [items, setItems] = useState(TRIAGE.map((t) => ({ ...t, space: t.ai.space, type: t.ai.type, priority: t.ai.priority })))
   const [done, setDone] = useState([])
   const navigate = useNavigate()
+  const boardFor = (name) => boards.find((b) => b.name === name) ?? boards[0]
+  // Accepting puts a real card on the board. One that came from Slack keeps its channel.
+  const accept = (t) => {
+    const b = boardFor(t.space)
+    const label = b.labels.find((l) => l.name === t.type)
+    const [channel, by] = t.from.split(' · ')
+    const card = addCard(b.id, null, t.title, { labels: label ? [label.id] : [], priority: t.priority, source: t.source, fromSlack: t.source === 'Slack' ? { channel, by } : undefined })
+    return { ...t, what: `Accepted to ${b.name}`, card }
+  }
   const act = (id, what) => {
     const it = items.find((i) => i.id === id)
+    const handled = what === 'Accepted' ? accept(it) : { ...it, what }
     setItems((a) => a.filter((i) => i.id !== id))
-    setDone((d) => [{ ...it, what }, ...d])
+    setDone((d) => [handled, ...d])
   }
   const autoAll = () => {
-    setDone((d) => [...items.map((t) => (t.dup ? { ...t, what: 'Merged' } : { ...t, what: `Accepted to ${t.space}` })), ...d])
+    const handled = items.map((t) => (t.dup ? { ...t, what: 'Merged' } : accept(t)))
+    setDone((d) => [...handled, ...d])
     setItems([])
   }
   const set = (id, k, v) => setItems((a) => a.map((i) => (i.id === id ? { ...i, [k]: v } : i)))
@@ -123,6 +134,7 @@ export function Triage() {
       <div className="stack">
         {items.map((t) => {
           const Icon = SRC_ICON[t.source] ?? Ticket
+          const labels = boardFor(t.space).labels.map((l) => l.name)
           return (
             <div key={t.id} className="vela-card projects-triage">
               <div className="row projects-triage-head">
@@ -135,13 +147,13 @@ export function Triage() {
               </div>
               <div className="projects-triage-ctl">
                 <span className="xs muted row projects-ai-label"><Sparkles size={14} strokeWidth={SW} aria-hidden="true" />AI suggests</span>
-                <Select aria-label="Space" value={t.space} onChange={(e) => set(t.id, 'space', e.target.value)} options={Object.values(SPACES).map((s) => s.name)} />
-                <Select aria-label="Type" value={t.type} onChange={(e) => set(t.id, 'type', e.target.value)} options={Object.keys(TYPES)} />
+                <Select aria-label="Board" value={t.space} onChange={(e) => set(t.id, 'space', e.target.value)} options={boards.map((b) => b.name)} />
+                <Select aria-label="Label" value={labels.includes(t.type) ? t.type : 'No label'} onChange={(e) => set(t.id, 'type', e.target.value)} options={['No label', ...labels]} />
                 <Select aria-label="Priority" value={t.priority} onChange={(e) => set(t.id, 'priority', e.target.value)} options={['Urgent', 'High', 'Medium', 'Low']} />
                 <span className="grow" />
                 {t.dup && <Button size="sm" onClick={() => act(t.id, 'Merged')}>Merge</Button>}
                 <Button size="sm" variant="ghost" onClick={() => act(t.id, 'Declined')}>Decline</Button>
-                <Button size="sm" variant="primary" onClick={() => act(t.id, `Accepted to ${t.space}`)}>Accept</Button>
+                <Button size="sm" variant="primary" onClick={() => act(t.id, 'Accepted')}>Accept</Button>
               </div>
             </div>
           )
@@ -152,7 +164,7 @@ export function Triage() {
             {done.map((d) => (
               <div key={d.id} className="list-item small"><span className="grow truncate">{d.title}</span><Chip tone={d.what.startsWith('Accepted') ? 'ok' : undefined}>{d.what}</Chip>
                 {d.what === 'Merged' && d.dup && <Button size="sm" variant="ghost" onClick={() => navigate(cardHref(d.dup.split(' ')[0]))}>Open {d.dup.split(' ')[0]}</Button>}
-                {d.what.startsWith('Accepted') && <Button size="sm" variant="ghost" onClick={() => navigate(`/projects/${SPACE_SLUG[d.space]}`)}>Open board</Button>}</div>
+                {d.card && <Button size="sm" variant="ghost" onClick={() => navigate(cardHref(d.card))}>Open {d.card}</Button>}</div>
             ))}
           </Panel>
         )}
@@ -219,10 +231,8 @@ export function Roadmap() {
 
 /* ---------------- Workload ---------------- */
 export function Workload() {
-  const [unit, setUnit] = useState('pts')
   const [rows, setRows] = useState(WORKLOAD)
   const days = ['Mon 16', 'Tue 17', 'Wed 18', 'Thu 19', 'Fri 20']
-  const factor = unit === 'pts' ? 1 : 2
   const [toast, show] = useToast()
   const rebalanced = rows !== WORKLOAD
   const rebalance = () => { show('Moved 2 cards from Lena Kraus to Tanvir Ahmed. Assignees were notified.'); setRows((r) => r.map((p) => (
@@ -230,8 +240,8 @@ export function Workload() {
       : p.name === 'Tanvir Ahmed' ? { ...p, days: [2, 4, 4, 1, 2], cards: 4 } : p))) }
   return (
     <div>
-      <PageHeader title="Workload" subtitle="Capacity per person this week · Sprint 24 and Mobile sprint 11"
-        actions={<><Segmented value={unit} onChange={setUnit} items={[{ id: 'pts', label: 'Points' }, { id: 'hrs', label: 'Hours' }]} /><Button size="sm" variant="primary" icon={Shuffle} disabled={rebalanced} onClick={rebalance}>{rebalanced ? 'Rebalanced' : 'Rebalance'}</Button></>} />
+      <PageHeader title="Workload" subtitle="Hours planned per person this week, from card estimates"
+        actions={<><Button size="sm" variant="primary" icon={Shuffle} disabled={rebalanced} onClick={rebalance}>{rebalanced ? 'Rebalanced' : 'Rebalance'}</Button></>} />
       <Panel pad={false}>
         <div className="ez-table-scroll">
           <table className="ez-table">
@@ -246,7 +256,7 @@ export function Workload() {
                     <td><div className="row"><Avatar name={p.name} size={24} /><div><div className="small strong">{p.name}</div><div className="xs muted"><span className="ez-mono">{p.cards}</span> cards</div></div></div></td>
                     {p.days.map((v, i) => (
                       <td key={i} style={{ textAlign: 'center' }}>
-                        <span className={`projects-wl ${v > daily ? 'over' : v === 0 ? 'zero' : ''}`}>{v * factor}</span>
+                        <span className={`projects-wl ${v > daily ? 'over' : v === 0 ? 'zero' : ''}`}>{v * 2}</span>
                       </td>
                     ))}
                     <td>

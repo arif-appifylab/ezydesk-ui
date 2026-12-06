@@ -12,7 +12,7 @@ const p = (slug, label, count) => ({ slug, label, count })
 export const SECTIONS = [
   // ---- Work
   { id: 'home', label: 'Home', icon: House, count: 8, pages: [
-    { group: 'Home', items: [p('my-work', 'My Work', 8), p('calendar', 'My calendar')] },
+    { group: 'Home', items: [p('my-work', 'My work', 8), p('calendar', 'My calendar')] },
   ] },
   { id: 'inbox', label: 'Acme Support', defaultLabel: 'Live chat', icon: MessageSquare, count: 10, flush: true, pages: [
     { group: 'Views', items: [p('all', 'All'), p('mine', 'Mine', 8), p('backlog', 'Backlog', 5), p('unassigned', 'Unassigned', 7), p('team', 'Team'), p('mentions', 'Mentions'), p('scheduled', 'Scheduled'), p('my-shift', 'My shift'), p('following', 'Following'), p('snoozed', 'Snoozed', 2), p('resolved', 'Resolved')] },
@@ -24,6 +24,7 @@ export const SECTIONS = [
     { group: 'Setup', items: [p('forms', 'Forms'), p('sla', 'SLA policies'), p('macros', 'Macros')] },
   ] },
   { id: 'projects', label: 'Projects', icon: SquareKanban, pages: [
+    { group: 'Boards', items: [p('boards', 'All boards')] },
     { group: 'Spaces', items: [p('web-app', 'Web App'), p('mobile-app', 'Mobile App'), p('billing-board', 'Billing board')] },
     { group: 'Views', items: [p('everything', 'Everything'), p('triage', 'Triage', 4), p('roadmap', 'Roadmap'), p('workload', 'Workload'), p('goals', 'Goals')] },
   ] },
@@ -32,40 +33,42 @@ export const SECTIONS = [
     { group: 'Email', items: [p('campaigns', 'Campaigns'), p('sequences', 'Sequences'), p('templates', 'Templates')] },
     { group: 'Capture', items: [p('forms', 'Forms'), p('lead-scoring', 'Lead scoring')] },
   ] },
-  { id: 'calendar', label: 'Calendar & Meetings', icon: CalendarDays, pages: [
+  { id: 'calendar', label: 'Calendar and meetings', icon: CalendarDays, pages: [
     { group: 'Calendar', items: [p('week', 'Calendar'), p('bookings', 'Bookings')] },
     { group: 'Booking', items: [p('event-types', 'Event types'), p('availability', 'Availability'), p('routing', 'Routing forms')] },
-    { group: 'Meetings', items: [p('recordings', 'Recordings & notes')] },
+    { group: 'Meetings', items: [p('recordings', 'Recordings and notes')] },
   ] },
   // ---- Team
-  { id: 'team', label: 'Team & Shifts', icon: UsersRound, sep: true, pages: [
-    { group: 'Shifts', items: [p('on-now', "Who's on now"), p('schedule', 'Schedule'), p('swaps', 'Shift swaps', 1), p('attendance', 'Attendance'), p('handover', 'Handover')] },
+  { id: 'team', label: 'Team and shifts', icon: UsersRound, sep: true, pages: [
+    { group: 'Shifts', items: [p('on-now', "Who's on now"), p('schedule', 'Schedule'), p('swaps', 'Shift swaps', 1), p('attendance', 'Attendance'), p('handover', 'Handover notes')] },
     { group: 'People', items: [p('directory', 'Directory'), p('leave', 'Leave', 2), p('onboarding', 'Onboarding')] },
     { group: 'Team', items: [p('announcements', 'Announcements'), p('goals', 'Goals')] },
   ] },
-  { id: 'docs', label: 'Team Docs', icon: FileText, flush: true, pages: [
+  { id: 'docs', label: 'Team docs', icon: FileText, flush: true, pages: [
     { group: 'Spaces', items: [p('support', 'Support'), p('engineering', 'Engineering'), p('templates', 'Templates')] },
   ] },
   { id: 'messages', label: 'Messages', icon: MessagesSquare, count: 3, flush: true, pages: [
+    // 'chat' is the full-screen Team chat. The older slugs stay valid so existing deep links open that room or DM.
+    { group: 'Chat', items: [p('chat', 'Team chat', 3)] },
     { group: 'Channels', items: [p('support', '# support', 3), p('engineering', '# engineering'), p('night-shift', '# night-shift'), p('dm-lena', 'Lena Kraus'), p('dm-tanvir', 'Tanvir Ahmed')] },
   ] },
   // ---- Customers
-  { id: 'kb', label: 'Knowledge Base', icon: BookOpen, sep: true, pages: [
-    { group: 'Help Center', items: [p('articles', 'Articles'), p('categories', 'Categories'), p('gaps', 'Gaps from chat', 6), p('languages', 'Languages')] },
+  { id: 'kb', label: 'Help center', icon: BookOpen, sep: true, pages: [
+    { group: 'Help center', items: [p('articles', 'Articles'), p('categories', 'Categories'), p('gaps', 'Gaps from chat', 6), p('languages', 'Languages')] },
   ] },
-  { id: 'portal-admin', label: 'Client Portal', icon: AppWindow, pages: [
+  { id: 'portal-admin', label: 'Client portal', icon: AppWindow, pages: [
     { group: 'Portal', items: [p('access', 'Client access'), p('visibility', 'What clients see'), p('branding', 'Branding')] },
   ] },
-  { id: 'incidents', label: 'Incidents & Status', icon: TriangleAlert, count: 1, pages: [
+  { id: 'incidents', label: 'Incidents and status', icon: TriangleAlert, count: 1, pages: [
     { group: 'Incidents', items: [p('active', 'Active', 1), p('history', 'History'), p('on-call', 'On-call')] },
-    { group: 'Status page', items: [p('components', 'Components'), p('maintenance', 'Maintenance')] },
+    { group: 'Status page', items: [p('components', 'Status page'), p('maintenance', 'Maintenance')] },
   ] },
   // ---- Automate
   { id: 'automations', label: 'Automations', icon: Zap, sep: true, pages: [
     { group: 'Automations', items: [p('rules', 'All rules'), p('templates', 'Templates'), p('runs', 'Run history'), p('failures', 'Failures', 2)] },
   ] },
-  { id: 'ai', label: 'AI & MCP', icon: Sparkles, pages: [
-    { group: 'AI & MCP', items: [p('connections', 'Connections'), p('agents', 'Agents'), p('approvals', 'Approval queue', 3), p('log', 'Action log')] },
+  { id: 'ai', label: 'AI agents', icon: Sparkles, pages: [
+    { group: 'AI agents', items: [p('connections', 'Connections'), p('agents', 'Agents'), p('approvals', 'Approval queue', 3), p('log', 'Action log')] },
   ] },
   { id: 'integrations', label: 'Integrations', icon: Plug, pages: [
     { group: 'Integrations', items: [p('connected', 'Connected'), p('all', 'All apps')] },
@@ -75,7 +78,7 @@ export const SECTIONS = [
   ] },
   // ---- Admin
   { id: 'settings', label: 'Settings', icon: Settings, sep: true, pages: [
-    { group: 'Workspace', items: [p('general', 'General'), p('branding', 'Branding'), p('section-names', 'Section names'), p('products', 'Products'), p('identity-tags', 'Identity tags'), p('shifts', 'Shifts')] },
+    { group: 'Workspace', items: [p('general', 'General'), p('billing', 'Plan & billing'), p('branding', 'Branding'), p('section-names', 'Section names'), p('products', 'Products'), p('identity-tags', 'Identity tags'), p('shifts', 'Shifts')] },
     { group: 'Channels', items: [p('channels', 'Channels'), p('messaging', 'Messages & triggers')] },
     { group: 'Access', items: [p('members', 'Members & roles'), p('security', 'Security')] },
     { group: 'Data', items: [p('imports', 'Imports'), p('api', 'API & webhooks'), p('audit', 'Audit log')] },

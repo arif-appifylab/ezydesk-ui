@@ -34,3 +34,5 @@
 .adm-kit-health .vela-progress { flex: 1; min-width: 44px; }
 .adm-kit-health b { font-family: var(--font-mono); font-weight: var(--weight-medium); font-size: var(--text-xs); width: 22px; text-align: right; color: var(--text-strong); }
 .adm-kit-nowrap { white-space: nowrap; }
+.adm-kit-orglink { display: inline-flex; min-width: 0; max-width: 100%; color: inherit; text-decoration: none; border-radius: var(--radius-sm); }
+.adm-kit-orglink:hover .ez-row-title { color: var(--color-primary); text-decoration: underline; }

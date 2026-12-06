@@ -15,24 +15,24 @@ export const WORK = [
   { id: 'w1', bucket: 'today', type: 'shift', title: 'Reply to Priya Mehta about SAML SSO', source: 'Backlog · 09:00 check · Acme CRM · waiting 21h', due: '11:00', est: 15, flag: 'bad', href: '/inbox/backlog?t=t1' },
   { id: 'w2', bucket: 'today', type: 'request', title: 'Refund the $40 overcharge for John Carter', source: 'Request #1042 · Acme Pay', due: 'SLA 11:05', est: 20, flag: 'warn', href: '/tickets/mine?id=1042' },
   { id: 'w3', bucket: 'today', type: 'card', title: 'Verify "CSV export missing custom field columns"', source: 'Card WEB-239 · Web App · QA', due: 'Today', est: 45, href: '/projects/web-app?card=WEB-239' },
-  { id: 'w4', bucket: 'today', type: 'crm', title: 'Follow up with Sam Patel on FX pricing', source: 'Northwind · Deal $12,400 · Lead', due: 'Today', est: 15, href: '/crm/deals' },
-  { id: 'w5', bucket: 'today', type: 'meeting', title: 'Share export docs with Marco Rossi', source: 'Action item · Export walkthrough, 16 Nov', due: 'Today', est: 10, href: '/calendar/recordings' },
+  { id: 'w4', bucket: 'today', type: 'crm', title: 'Follow up with Sam Patel on FX pricing', source: 'Northwind · Deal $14,000 · demo today 15:00', due: 'Today', est: 15, href: '/crm/deals?id=d2' },
+  { id: 'w5', bucket: 'today', type: 'meeting', title: 'Share the inbox routing guide with Priya Mehta', source: 'Action item · Onboarding · Kite HQ, 16 Nov', due: 'Today', est: 10, href: '/calendar/recordings?id=m3&tab=actions' },
   { id: 'w6', bucket: 'today', type: 'comment', title: 'Answer Lena on the identity tags rollout', source: 'Assigned comment · Card WEB-244 · Web App', due: 'Today', est: 10, href: '/projects/web-app?card=WEB-244' },
-  { id: 'w7', bucket: 'today', type: 'shift', title: "Approve Tanvir's shift swap (Thu → Fri)", source: 'Team & Shifts · Evening shift', due: 'Today', est: 5, href: '/team/swaps' },
-  { id: 'w8', bucket: 'today', type: 'shift', title: 'Write handover notes for Evening shift', source: 'Morning → Evening handover · 17:00', due: '16:30', est: 20, href: '/team/handover' },
+  { id: 'w7', bucket: 'today', type: 'shift', title: "Approve Tanvir's shift swap (Fri ↔ Sat)", source: 'Team and shifts · Evening shift', due: 'Today', est: 5, href: '/team/swaps' },
+  { id: 'w8', bucket: 'today', type: 'shift', title: 'Write handover notes for Evening shift', source: 'Morning → Evening handover · 17:00', due: '16:30', est: 20, href: '/team/handover', repeat: 'Every weekday' },
 
-  { id: 'w9', bucket: 'overdue', type: 'crm', title: 'Call Elena Petrova about the annual quote', source: 'Fjord Tech · Proposal $7,200', due: 'Mon 16 Nov', est: 15, href: '/crm/deals' },
+  { id: 'w9', bucket: 'overdue', type: 'crm', title: 'Call John Carter to book the Acme CRM discovery call', source: 'Carter & Co · Deal $7,200 · Identified', due: 'Mon 16 Nov', est: 15, href: '/crm/deals?id=d9' },
   { id: 'w10', bucket: 'overdue', type: 'task', title: 'Send Q4 canned reply changes to Arif', source: 'Manual task', due: 'Fri 13 Nov', est: 20 },
 
-  { id: 'w11', bucket: 'upcoming', type: 'meeting', title: 'Prepare demo notes for Kite HQ', source: 'Product demo · Thu 19 Nov 11:00', due: 'Thu 19 Nov', est: 30, href: '/calendar/week' },
+  { id: 'w11', bucket: 'upcoming', type: 'meeting', title: 'Prepare demo notes for Kite HQ', source: 'Product demo · Priya Mehta · Thu 19 Nov 11:00', due: 'Thu 19 Nov', est: 30, href: '/calendar/week?event=e12' },
   { id: 'w12', bucket: 'upcoming', type: 'card', title: 'Verify fix for webhook retries returning 502', source: 'Card WEB-232 · Web App · In progress', due: 'Wed 18 Nov', est: 30, href: '/projects/web-app?card=WEB-232' },
   { id: 'w13', bucket: 'upcoming', type: 'request', title: 'Set up SSO for Rossi Labs (40 users)', source: 'Request #1032 · Acme CRM · Pending customer', due: 'Wed 18 Nov', est: 15, href: '/tickets/mine?id=1032' },
   { id: 'w14', bucket: 'upcoming', type: 'crm', title: 'Trial ends: Kite HQ', source: 'Priya Mehta · Business trial · 3 days left', due: 'Fri 20 Nov', est: 10, href: '/crm/contacts?q=priya%40kitehq.com' },
   { id: 'w15', bucket: 'upcoming', type: 'task', title: 'Check Gmail sync with Nadia Hussain', source: 'Manual task', due: 'Thu 19 Nov', est: 10 },
-  { id: 'w16', bucket: 'upcoming', type: 'shift', title: 'Review December shift schedule draft', source: 'Team & Shifts · Support', due: 'Fri 20 Nov', est: 30, href: '/team/schedule' },
+  { id: 'w16', bucket: 'upcoming', type: 'shift', title: 'Review December shift schedule draft', source: 'Team and shifts · Support', due: 'Fri 20 Nov', est: 30, href: '/team/schedule' },
 
-  { id: 'w17', bucket: 'later', type: 'task', title: 'Turn chat gaps into KB articles', source: 'Knowledge Base · 6 gaps', due: 'Next week', est: 60, href: '/kb/gaps' },
-  { id: 'w18', bucket: 'later', type: 'crm', title: 'Renewal check-in with Rossi Labs', source: 'Marco Rossi · Renewal Feb 2027', due: '2 Dec', est: 30, href: '/crm/companies' },
+  { id: 'w17', bucket: 'later', type: 'task', title: 'Turn chat gaps into help articles', source: 'Help center · 6 gaps', due: 'Next week', est: 60, href: '/kb/gaps' },
+  { id: 'w18', bucket: 'later', type: 'crm', title: 'Renewal check-in with Rossi Labs', source: 'Rossi Labs · Marco Rossi · Renewal Feb 2027', due: '2 Dec', est: 30, href: '/crm/companies?id=co3' },
   { id: 'w19', bucket: 'later', type: 'task', title: 'Quarterly CSAT review', source: 'Manual task', due: '1 Dec', est: 45 },
 ]
 
@@ -41,19 +41,3 @@ export const PLAN = [
   { id: 'w2', why: 'SLA breaches at 11:05.', when: '11:00' },
   { id: 'w3', why: 'Blocks release 2.4.2. You are free 14:00–16:00.', when: '14:00' },
 ]
-
-
-// Same ids and text as Team › Announcements (src/pages/team/Announcements.jsx), which opens them with ?id=.
-export const ANNOUNCEMENTS = [
-  { id: 'a6', title: 'Weekend cover for 28–29 Nov', body: 'Pick your weekend shifts in the schedule by Fri 20 Nov.', to: 'Customer Support', from: 'Arif Sarkar', urgent: true },
-  { id: 'a1', title: 'New refund policy from 1 Dec', body: 'Refunds over $500 now need a manager approval in the ticket.', to: 'Customer Support', from: 'Arif Sarkar', acked: true },
-]
-
-// Existing calendar events for the time-blocking day view (minutes from 00:00)
-export const EVENTS = [
-  { id: 'e1', title: 'Billing escalation review', start: 11 * 60 + 30, len: 30, kind: 'meeting' },
-  { id: 'e2', title: 'Onboarding call · Rossi Labs', start: 13 * 60, len: 30, kind: 'meeting' },
-  { id: 'e3', title: 'Lunch', start: 12 * 60 + 15, len: 45, kind: 'busy' },
-  { id: 'e4', title: 'Shift handover', start: 16 * 60 + 30, len: 15, kind: 'meeting' },
-]
-

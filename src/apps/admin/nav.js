@@ -2,14 +2,15 @@
 // Each section is a module at src/apps/admin/pages/<id>/index.jsx: default export ({ page, section }) => JSX
 import {
   LayoutDashboard, Building2, UsersRound, Gauge, ToggleRight, RadioTower, CreditCard, Bot, Plug,
-  LayoutTemplate, Megaphone, LifeBuoy, ShieldCheck, Activity, ShieldUser, ScrollText, Settings,
+  LayoutTemplate, Megaphone, LifeBuoy, ShieldCheck, Activity, ShieldUser, ScrollText, Settings, Receipt,
 } from 'lucide-react'
 
-const p = (slug, label, count) => ({ slug, label, count })
+// Sidebar counts are live: Shell.jsx reads them from store.js (setNavCount).
+const p = (slug, label) => ({ slug, label })
 
 export const ADMIN_GROUPS = [
   { id: 'overview', label: 'Overview', sections: ['dashboard'] },
-  { id: 'customers', label: 'Customers', sections: ['orgs', 'users', 'limits', 'flags'] },
+  { id: 'customers', label: 'Customers', sections: ['orgs', 'users', 'billing', 'limits', 'flags'] },
   { id: 'platform', label: 'Platform', sections: ['channels', 'payments', 'ai', 'apps', 'templates'] },
   { id: 'engage', label: 'Engage', sections: ['comms', 'support'] },
   { id: 'trust', label: 'Trust & ops', sections: ['security', 'health', 'staff', 'audit', 'config'] },
@@ -17,50 +18,53 @@ export const ADMIN_GROUPS = [
 
 export const ADMIN_SECTIONS = [
   { id: 'dashboard', label: 'Overview', icon: LayoutDashboard, pages: [
-    { group: 'Overview', items: [p('home', 'Platform overview'), p('growth', 'Growth & activity'), p('alerts', 'Alerts', 4)] },
+    { group: 'Overview', items: [p('home', 'Platform overview'), p('growth', 'Growth & activity'), p('alerts', 'Alerts')] },
   ] },
-  { id: 'orgs', label: 'Organizations', icon: Building2, count: 128, pages: [
-    { group: 'Organizations', items: [p('all', 'All organizations', 128), p('trials', 'In trial', 14), p('at-risk', 'At risk', 6), p('suspended', 'Suspended', 2), p('deletion', 'Pending deletion', 1)] },
+  { id: 'orgs', label: 'Organizations', icon: Building2, pages: [
+    { group: 'Organizations', items: [p('all', 'All organizations'), p('trials', 'In trial'), p('at-risk', 'At risk'), p('suspended', 'Suspended'), p('deletion', 'Pending deletion')] },
     { group: 'Actions', items: [p('impersonation', 'Impersonation log'), p('onboarding', 'Onboarding & setup')] },
   ] },
   { id: 'users', label: 'Users', icon: UsersRound, pages: [
-    { group: 'Users', items: [p('all', 'All users'), p('sessions', 'Active sessions'), p('blocked', 'Blocked users', 3)] },
+    { group: 'Users', items: [p('all', 'All users'), p('sessions', 'Active sessions'), p('blocked', 'Blocked users')] },
+  ] },
+  { id: 'billing', label: 'Billing', icon: Receipt, pages: [
+    { group: 'Billing', items: [p('subscriptions', 'Subscriptions'), p('invoices', 'Invoices'), p('recovery', 'Failed payments')] },
   ] },
   { id: 'limits', label: 'Limits & quotas', icon: Gauge, pages: [
-    { group: 'Limits', items: [p('defaults', 'Default limits'), p('overrides', 'Org overrides'), p('usage', 'Usage vs limits')] },
+    { group: 'Limits', items: [p('defaults', 'Plan limits'), p('overrides', 'Org overrides'), p('usage', 'Usage vs limits')] },
   ] },
   { id: 'flags', label: 'Feature flags', icon: ToggleRight, pages: [
     { group: 'Features', items: [p('flags', 'Flags & rollouts'), p('betas', 'Beta programs'), p('modules', 'Modules per org')] },
   ] },
-  { id: 'channels', label: 'Channel providers', icon: RadioTower, count: 1, pages: [
+  { id: 'channels', label: 'Channel providers', icon: RadioTower, pages: [
     { group: 'Providers', items: [p('meta', 'Meta (Facebook, Instagram, WhatsApp)'), p('messaging', 'Telegram, Viber & Twilio'), p('email', 'Email delivery'), p('widget', 'Chat widget & CDN')] },
   ] },
-  { id: 'payments', label: 'Payment gateways', icon: CreditCard, pages: [
-    { group: 'Gateways', items: [p('gateways', 'Gateways'), p('links', 'Payment links activity'), p('disputes', 'Failed & disputed', 2)] },
+  { id: 'payments', label: 'Org payment gateways', icon: CreditCard, pages: [
+    { group: 'Gateways', items: [p('gateways', 'Gateways'), p('links', 'Payment links activity'), p('disputes', 'Failed & disputed')] },
   ] },
   { id: 'ai', label: 'AI & MCP', icon: Bot, pages: [
-    { group: 'AI & MCP', items: [p('mcp', 'MCP server'), p('usage', 'AI usage by org'), p('keys', 'Org API keys'), p('safety', 'Agent actions & safety')] },
+    { group: 'AI & MCP', items: [p('usage', 'AI credits'), p('keys', 'Org API keys'), p('mcp', 'MCP server'), p('safety', 'Agent actions & safety')] },
   ] },
   { id: 'apps', label: 'App directory', icon: Plug, pages: [
-    { group: 'Apps', items: [p('catalog', 'Catalog'), p('installs', 'Installs'), p('review', 'Review queue', 2)] },
+    { group: 'Apps', items: [p('catalog', 'Catalog'), p('installs', 'Installs'), p('review', 'Review queue')] },
   ] },
   { id: 'templates', label: 'Templates', icon: LayoutTemplate, pages: [
-    { group: 'Library', items: [p('automations', 'Automation templates'), p('agents', 'AI agent templates'), p('docs', 'Doc & KB templates'), p('whatsapp', 'WhatsApp template review', 3)] },
+    { group: 'Library', items: [p('automations', 'Automation templates'), p('agents', 'AI agent templates'), p('docs', 'Doc & KB templates'), p('whatsapp', 'WhatsApp templates')] },
   ] },
-  { id: 'comms', label: 'Announcements', icon: Megaphone, pages: [
-    { group: 'Communicate', items: [p('announcements', 'In-app announcements'), p('changelog', 'Changelog'), p('emails', 'Emails to orgs'), p('status', 'EzyDesk status page')] },
+  { id: 'comms', label: 'Platform announcements', icon: Megaphone, pages: [
+    { group: 'Communicate', items: [p('announcements', 'Announcements to orgs'), p('changelog', 'Changelog'), p('emails', 'Emails to orgs'), p('status', 'EzyDesk status page')] },
   ] },
-  { id: 'support', label: 'Org support', icon: LifeBuoy, count: 7, pages: [
-    { group: 'Support', items: [p('inbox', 'Support inbox', 7), p('feedback', 'Feature requests'), p('nps', 'NPS & feedback')] },
+  { id: 'support', label: 'Org support', icon: LifeBuoy, pages: [
+    { group: 'Support', items: [p('inbox', 'Support inbox'), p('feedback', 'Feature requests'), p('nps', 'NPS & feedback')] },
   ] },
-  { id: 'security', label: 'Security & compliance', icon: ShieldCheck, count: 3, pages: [
-    { group: 'Security', items: [p('abuse', 'Abuse & spam reports', 3), p('data', 'Data requests (export/delete)'), p('access', 'IP & access rules'), p('retention', 'Data retention')] },
+  { id: 'security', label: 'Security & compliance', icon: ShieldCheck, pages: [
+    { group: 'Security', items: [p('abuse', 'Abuse & spam reports'), p('data', 'Data requests'), p('access', 'IP & access rules'), p('retention', 'Data retention')] },
   ] },
   { id: 'health', label: 'System health', icon: Activity, pages: [
     { group: 'Health', items: [p('services', 'Services'), p('jobs', 'Queues & jobs'), p('webhooks', 'Webhook deliveries'), p('incidents', 'Incidents')] },
   ] },
   { id: 'staff', label: 'Staff & roles', icon: ShieldUser, pages: [
-    { group: 'Staff', items: [p('members', 'Staff members'), p('roles', 'Roles & permissions')] },
+    { group: 'Staff', items: [p('members', 'Staff members'), p('roles', 'Roles & permissions'), p('approvals', 'Approvals')] },
   ] },
   { id: 'audit', label: 'Audit log', icon: ScrollText, pages: [
     { group: 'Audit', items: [p('log', 'Platform audit log')] },

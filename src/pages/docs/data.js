@@ -28,7 +28,7 @@ export const DOCS = [
       { t: 'p', text: 'How the Acme support team works across Morning, Evening and Night shifts. Start here if you are new.' },
       { t: 'h2', text: 'Coverage' },
       { t: 'table', cols: ['Shift', 'Hours (Dhaka)', 'Lead', 'Products'], rows: [
-        ['Morning', '09:00–17:00', 'Rafi Hasan', 'Acme CRM, Acme Pay'],
+        ['Morning', '09:00–17:00', 'Rafi Hasan', 'Acme CRM, Acme Pay, Acme Store'],
         ['Evening', '14:00–22:00', 'Tanvir Ahmed', 'Acme CRM, Acme Pay'],
         ['Night', '22:00–06:00', 'Mina Roy', 'Acme CRM (Acme Pay is off-hours)'],
       ] },
@@ -39,7 +39,7 @@ export const DOCS = [
     ],
   },
   {
-    id: 'refund', space: 'support', title: 'Refund runbook', parent: 'handbook', owner: 'Rafi Hasan', wiki: { review: '1 Dec' }, perm: 'team',
+    id: 'refund', space: 'support', title: 'Refund runbook', parent: 'handbook', owner: 'Rafi Hasan', wiki: { review: '1 Dec' }, perm: 'team', editors: ['Lena Kraus'], versions: true,
     edited: 'Edited 2h ago by Lena Kraus',
     blocks: [
       { t: 'callout', text: 'Applies to Acme Pay only. Refunds over $500 need approval from Arif Sarkar.' },
@@ -55,13 +55,15 @@ export const DOCS = [
       ] },
       { t: 'links', items: [{ kind: 'Request', label: '#1042 · November invoice $40 too high after plan change · John Carter' }, { kind: 'Contact', label: 'John Carter · Carter & Co' }] },
     ],
+    // Suggested edits (Notion-style): accepted by the page owner, or rejected.
+    suggestions: [{ id: 's1', who: 'Arif Sarkar', when: '1h ago', from: 'Refunds over $500 need approval from Arif Sarkar.', to: 'Refunds over $1,000 need approval from Arif Sarkar (from 1 Dec).' }],
     comments: [
       { id: 1, who: 'Arif Sarkar', when: '1h ago', quote: 'Refunds over $500 need approval', text: 'Can we raise this to $1,000 from December? Matches the new policy.', assigned: 'Rafi Hasan', replies: [{ who: 'Rafi Hasan', text: 'Yes, I will update after the policy is announced.' }] },
       { id: 2, who: 'Tanvir Ahmed', when: 'Yesterday', quote: 'Refund confirmed', text: 'This macro was renamed to "Refund issued".', replies: [] },
     ],
   },
   {
-    id: 'escalation', space: 'support', title: 'Escalation SOP', parent: 'handbook', owner: 'Rafi Hasan', perm: 'team', edited: 'Edited 9 Nov by Rafi Hasan',
+    id: 'escalation', space: 'support', title: 'Escalation SOP', parent: 'handbook', owner: 'Rafi Hasan', wiki: { review: '15 Nov' }, perm: 'team', edited: 'Edited 9 Nov by Rafi Hasan',
     blocks: [
       { t: 'h2', text: 'When to escalate' },
       { t: 'ul', items: ['VIP customer waiting more than 10 minutes.', 'Same issue reported by 3+ customers in an hour.', 'Anything touching payments or data loss.'] },
@@ -80,7 +82,7 @@ export const DOCS = [
     id: 'handover', space: 'support', title: 'Shift handover guide', parent: null, owner: 'Mina Roy', wiki: { review: '15 Dec' }, perm: 'team', edited: 'Edited 5 days ago by Mina Roy',
     blocks: [
       { t: 'p', text: 'Handover runs at every shift change, not only at the end of the day.' },
-      { t: 'ol', items: ['Read the AI shift summary in Team › Handover.', 'Add notes for anything the summary missed.', 'Warm transfer VIP threads: introduce the incoming agent in the thread.', 'Check the backlog for your products before you clock out.'] },
+      { t: 'ol', items: ['Read the AI shift summary in Team › Handover notes.', 'Add notes for anything the summary missed.', 'Warm transfer VIP threads: introduce the incoming agent in the thread.', 'Check the backlog for your products before you clock out.'] },
     ],
   },
   { id: 'notes', space: 'support', title: 'Meeting notes', parent: null, owner: 'Rafi Hasan', perm: 'team', edited: 'Edited today', blocks: [{ t: 'p', text: 'Weekly support sync notes. One page per meeting.' }] },
@@ -168,6 +170,7 @@ export const TEMPLATES = [
   { id: 'tpl-pir', title: 'Incident review', desc: 'Impact, timeline, root cause, follow-ups.', blocks: [{ t: 'callout', text: 'Incident ID · duration · customers affected' }, { t: 'h2', text: 'Timeline' }, { t: 'h2', text: 'Root cause' }, { t: 'h2', text: 'Follow-ups' }, { t: 'todos', items: [{ text: 'Update the runbook', who: null, due: '' }] }] },
 ]
 
+// Version history of the Refund runbook (other pages start their history when someone edits them).
 export const VERSIONS = [
   { who: 'Lena Kraus', when: 'Today 08:41', what: 'Updated refund timelines table' },
   { who: 'Rafi Hasan', when: 'Yesterday 17:02', what: 'Added billing card list' },

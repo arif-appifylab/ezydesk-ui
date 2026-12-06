@@ -28,6 +28,15 @@ export const Telegram = glyph(<>
 </>)
 export const Facebook = glyph(<path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />)
 
+export const Discord = glyph(<>
+  <path d="M8.6 6.2c2.2-.6 4.6-.6 6.8 0" />
+  <path d="M8 17.4c2.6.8 5.4.8 8 0" />
+  <path d="M8.6 6.2 8 5 5.6 5.9C3.6 9 2.8 12.6 3.1 16.6L7 19l1-1.6" />
+  <path d="M15.4 6.2 16 5l2.4.9c2 3.1 2.8 6.7 2.5 10.7L17 19l-1-1.6" />
+  <circle cx="9.3" cy="12.2" r="1.3" />
+  <circle cx="14.7" cy="12.2" r="1.3" />
+</>)
+
 export const CHANNELS = [
   { id: 'chat', label: 'Website chat', Icon: MessageCircle },
   { id: 'email', label: 'Email', Icon: Mail },
@@ -36,6 +45,7 @@ export const CHANNELS = [
   { id: 'whatsapp', label: 'WhatsApp', Icon: WhatsApp },
   { id: 'telegram', label: 'Telegram', Icon: Telegram },
   { id: 'viber', label: 'Viber', Icon: PhoneCall },
+  { id: 'discord', label: 'Discord', Icon: Discord },
   { id: 'sms', label: 'SMS', Icon: MessageSquareText },
 ]
 export const channelById = (id) => CHANNELS.find((c) => c.id === id) ?? CHANNELS[0]
@@ -64,4 +74,4 @@ export const MAILBOXES = {
   'acme-store': ['orders@shop.acme.com', 'returns@shop.acme.com'],
 }
 // What each channel does with rich text: keep it, convert it to the channel's own marks, or remove it.
-export const FORMATTING = { chat: 'rich', email: 'rich', whatsapp: 'convert', telegram: 'convert', messenger: 'strip', instagram: 'strip', viber: 'strip', sms: 'strip' }
+export const FORMATTING = { chat: 'rich', email: 'rich', whatsapp: 'convert', telegram: 'convert', messenger: 'strip', instagram: 'strip', viber: 'strip', sms: 'strip', discord: 'convert' }

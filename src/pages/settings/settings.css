@@ -221,3 +221,16 @@
 .settings-tl-bar.warn { background: var(--color-warning-subtle); box-shadow: inset 0 0 0 1px var(--color-warning); }
 .settings-tl-bar.info { background: var(--color-info-subtle); box-shadow: inset 0 0 0 1px var(--color-info); }
 .settings-tl-bar.bad { background: var(--color-danger-subtle); box-shadow: inset 0 0 0 1px var(--color-danger); }
+
+/* audit fixes: whole-row buttons, colour input */
+button.settings-list-row { width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border-subtle); font: inherit; color: inherit; }
+button.settings-list-row:last-child { border-bottom: 0; }
+button.settings-list-row:focus-visible { outline: none; box-shadow: var(--shadow-focus); position: relative; z-index: 1; }
+.settings-list-row[role="button"]:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.settings-color { width: 40px; height: 32px; padding: 2px; border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--surface-card); cursor: pointer; }
+@media (max-width: 640px) {
+  .settings-ch-map { display: flex; width: 100%; order: 5; }
+  .settings-card .ez-table-scroll { overflow-x: auto; }
+}
+.settings-mb { margin-bottom: var(--space-3); }
+.settings-ai-line { display: block; margin-top: 2px; text-decoration: none; } .settings-ai-line:hover { color: var(--color-primary); text-decoration: underline; }

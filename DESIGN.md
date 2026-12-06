@@ -64,10 +64,10 @@ Never hard-code colors, font sizes, radii or shadows. Use the CSS variables and 
 
 - **Sidebar order:** Home, Conversations, Customers, Work, Team, Self-service, Automate. Settings and the user sit at the bottom.
 - **Dropdowns:** every module is a `<button class="ez-nav-item" aria-expanded>` with a chevron and a `.ez-subnav` of sub-pages. The Conversations item carries the live unread count; its views (All, Mine, Backlog…) live in the inbox header menu.
-  - Conversations: Conversations, Live visitors, Social comments, Requests
+  - Conversations: Conversations, Live visitors, Team chat, Social comments, Requests
   - Home: My work, My calendar (a reminder is a task with a reminder time)
   - Customers: Contacts, Deals, Campaigns
-  - Work: Boards, Calendar, Bookings, Meetings, Docs, Team chat
+  - Work: Boards, Calendar, Bookings, Meetings, Docs
   - Team: People, Shifts, Handover notes, Announcements
   - Self-service: Help center, Client portal
   - Automate: Automations, AI agents, Reports

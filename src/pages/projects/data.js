@@ -1,5 +1,7 @@
 // Projects mock data. Today: Tue 17 Nov 2026. Viewer: Rafi Hasan.
 
+// Legacy card types. Boards now use colour labels (each board starts with one label per name below);
+// the map is kept so older imports and a card's `type` (= its first label's name) keep working.
 export const TYPES = {
   Bug: 'bad',
   Feature: 'acc',
@@ -19,7 +21,6 @@ export const SPACES = {
     name: 'Web App',
     path: ['Engineering', 'Acme CRM'],
     product: 'Acme CRM',
-    sprint: { name: 'Sprint 24', dates: '10 Nov – 23 Nov', start: '2026-11-10', done: 34, total: 52, daysLeft: 6 },
     statuses: ['Backlog', 'To do', 'In progress', 'Code review', 'QA', 'Done', 'Deployed'],
     members: ['Lena Kraus', 'Kai Chen', 'Tanvir Ahmed', 'Rafi Hasan'],
   },
@@ -28,7 +29,6 @@ export const SPACES = {
     name: 'Mobile App',
     path: ['Engineering', 'Acme CRM'],
     product: 'Acme CRM',
-    sprint: { name: 'Mobile sprint 11', dates: '11 Nov – 24 Nov', start: '2026-11-11', done: 19, total: 30, daysLeft: 7 },
     statuses: ['To do', 'In progress', 'In review', 'Ready for release', 'Released'],
     members: ['Kai Chen', 'Lena Kraus', 'Arif Sarkar'],
   },
@@ -37,48 +37,48 @@ export const SPACES = {
     name: 'Billing board',
     path: ['Support', 'Acme Pay'],
     product: 'Acme Pay',
-    sprint: null,
     statuses: ['New', 'Investigating', 'Fix in progress', 'Waiting on customer', 'Resolved'],
     members: ['Tanvir Ahmed', 'Lena Kraus', 'Rafi Hasan', 'Omar Faruk'],
   },
 }
 
 // start/due are day-of-month in Nov 2026 unless a full ISO string is given
+// `type` seeds the card's first colour label and `tags` the rest; `status` is the name of its list.
 const c = (o) => ({ priority: 'Medium', tags: [], subtasks: [], comments: [], ...o })
 
 export const CARDS = [
-  // ---------- Web App (Sprint 24). Request links match src/pages/tickets/data.js.
-  c({ id: 'WEB-259', space: 'web-app', status: 'Backlog', type: 'Support issue', title: 'Customers report slow inbox load on large accounts', assignee: null, priority: 'High', points: 3, due: '2026-11-24', source: 'Chat', contact: 'John Carter' }),
-  c({ id: 'WEB-258', space: 'web-app', status: 'Backlog', type: 'Bug', title: 'Chat widget overlaps cookie banner on mobile Safari', assignee: null, points: 2, source: 'Chat', contact: 'Sam Patel' }),
-  c({ id: 'WEB-261', space: 'web-app', status: 'To do', type: 'Feature', title: 'Saved filters on contact list', assignee: 'Kai Chen', points: 5, start: '2026-11-19', due: '2026-11-27', tags: ['crm'] }),
-  c({ id: 'WEB-252', space: 'web-app', status: 'To do', type: 'Tech debt', title: 'Remove legacy session cookies', assignee: 'Lena Kraus', priority: 'Low', points: 2, due: '2026-11-30' }),
-  c({ id: 'WEB-250', space: 'web-app', status: 'To do', type: 'Milestone', title: 'Release 2.4.2', assignee: 'Lena Kraus', due: '2026-11-19', points: 0 }),
-  c({ id: 'WEB-232', space: 'web-app', status: 'In progress', type: 'Bug', title: 'Webhook retries returning 502', assignee: 'Lena Kraus', priority: 'Urgent', points: 3, start: '2026-11-13', due: '2026-11-18', ticket: '#1036', contact: 'Yuki Tanaka', source: 'Spike detection', pr: '#879', build: 'running', branch: 'fix/232-webhook-retries', tags: ['webhooks', 'INC-263'] }),
-  c({ id: 'WEB-251', space: 'web-app', status: 'In progress', type: 'Feature', title: 'Retry webhooks for deal updates', assignee: 'Kai Chen', points: 3, start: '2026-11-13', due: '2026-11-24', ticket: '#1047', contact: 'Marco Rossi', source: 'Portal', branch: 'feat/251-deal-webhook-retries', tags: ['webhooks', 'phase-2'] }),
-  c({ id: 'WEB-244', space: 'web-app', status: 'In progress', type: 'Feature', title: 'Per-product identity tags in contact sidebar', assignee: 'Kai Chen', priority: 'High', points: 8, start: '2026-11-10', due: '2026-11-25', tags: ['crm', 'chat'] }),
-  c({ id: 'WEB-247', space: 'web-app', status: 'Code review', type: 'Bug', title: 'Login fails with null pointer on Safari 17', assignee: 'Lena Kraus', priority: 'Urgent', points: 3, start: '2026-11-12', due: '2026-11-18', ticket: '#1041', contact: 'Marco Rossi', source: 'Chat', pr: '#882', build: 'passed', branch: 'fix/247-login-null-pointer', detailed: true }),
-  c({ id: 'WEB-239', space: 'web-app', status: 'QA', type: 'Bug', title: 'CSV export missing custom field columns', assignee: 'Tanvir Ahmed', points: 2, due: '2026-11-19', ticket: '#1039', contact: 'Marco Rossi', source: 'Form', pr: '#870', build: 'passed' }),
-  c({ id: 'WEB-240', space: 'web-app', status: 'Done', type: 'Tech debt', title: 'Refactor auth service token refresh', assignee: 'Kai Chen', points: 5, start: '2026-11-09', due: '2026-11-20', pr: '#874', build: 'passed', branch: 'chore/240-auth-refresh' }),
-  c({ id: 'WEB-236', space: 'web-app', status: 'Done', type: 'Feature', title: 'Bulk assign requests from list view', assignee: 'Kai Chen', points: 3, due: '2026-11-16' }),
-  c({ id: 'WEB-221', space: 'web-app', status: 'Deployed', type: 'Feature', title: 'Dark mode in chat widget', assignee: 'Rafi Hasan', points: 5, due: '2026-11-12', version: 'v2.4.1', ticket: '#1033', contact: 'Sam Patel', source: 'Chat' }),
-  c({ id: 'WEB-230', space: 'web-app', status: 'Deployed', type: 'Deployment', title: 'Release 2.4.1', assignee: 'Lena Kraus', points: 1, due: '2026-11-12', version: 'v2.4.1' }),
+  // ---------- Web App. Request links match src/pages/tickets/data.js.
+  c({ id: 'WEB-259', space: 'web-app', status: 'Backlog', type: 'Support issue', title: 'Customers report slow inbox load on large accounts', assignee: null, priority: 'High', due: '2026-11-24', source: 'Chat', contact: 'John Carter' }),
+  c({ id: 'WEB-258', space: 'web-app', status: 'Backlog', type: 'Bug', title: 'Chat widget overlaps cookie banner on mobile Safari', assignee: null, source: 'Chat', contact: 'Sam Patel' }),
+  c({ id: 'WEB-261', space: 'web-app', status: 'To do', type: 'Feature', title: 'Saved filters on contact list', assignee: 'Kai Chen', start: '2026-11-19', due: '2026-11-27', tags: ['crm'], cover: { kind: 'image' } }),
+  c({ id: 'WEB-252', space: 'web-app', status: 'To do', type: 'Tech debt', title: 'Remove legacy session cookies', assignee: 'Lena Kraus', priority: 'Low', due: '2026-11-30' }),
+  c({ id: 'WEB-250', space: 'web-app', status: 'To do', type: 'Milestone', title: 'Release 2.4.2', assignee: 'Lena Kraus', due: '2026-11-19' }),
+  c({ id: 'WEB-232', space: 'web-app', status: 'In progress', type: 'Bug', title: 'Webhook retries returning 502', assignee: 'Lena Kraus', priority: 'Urgent', start: '2026-11-13', due: '2026-11-18', ticket: '#1036', contact: 'Yuki Tanaka', source: 'Spike detection', pr: '#879', build: 'running', branch: 'fix/232-webhook-retries', tags: ['webhooks', 'INC-263'] }),
+  c({ id: 'WEB-251', space: 'web-app', status: 'In progress', type: 'Feature', title: 'Retry webhooks for deal updates', assignee: 'Kai Chen', start: '2026-11-13', due: '2026-11-24', ticket: '#1047', contact: 'Marco Rossi', source: 'Portal', branch: 'feat/251-deal-webhook-retries', tags: ['webhooks', 'phase-2'] }),
+  c({ id: 'WEB-244', space: 'web-app', status: 'In progress', type: 'Feature', title: 'Per-product identity tags in contact sidebar', assignee: 'Kai Chen', priority: 'High', start: '2026-11-10', due: '2026-11-25', tags: ['crm', 'chat'], cover: { kind: 'color', color: 'indigo' } }),
+  c({ id: 'WEB-247', space: 'web-app', status: 'Code review', type: 'Bug', title: 'Login fails with null pointer on Safari 17', assignee: 'Lena Kraus', priority: 'Urgent', start: '2026-11-12', due: '2026-11-18', ticket: '#1041', contact: 'Marco Rossi', source: 'Chat', pr: '#882', build: 'passed', branch: 'fix/247-login-null-pointer', detailed: true }),
+  c({ id: 'WEB-239', space: 'web-app', status: 'QA', type: 'Bug', title: 'CSV export missing custom field columns', assignee: 'Tanvir Ahmed', due: '2026-11-19', ticket: '#1039', contact: 'Marco Rossi', source: 'Form', pr: '#870', build: 'passed' }),
+  c({ id: 'WEB-240', space: 'web-app', status: 'Done', type: 'Tech debt', title: 'Refactor auth service token refresh', assignee: 'Kai Chen', start: '2026-11-09', due: '2026-11-20', pr: '#874', build: 'passed', branch: 'chore/240-auth-refresh' }),
+  c({ id: 'WEB-236', space: 'web-app', status: 'Done', type: 'Feature', title: 'Bulk assign requests from list view', assignee: 'Kai Chen', due: '2026-11-16' }),
+  c({ id: 'WEB-221', space: 'web-app', status: 'Deployed', type: 'Feature', title: 'Dark mode in chat widget', assignee: 'Rafi Hasan', due: '2026-11-12', version: 'v2.4.1', ticket: '#1033', contact: 'Sam Patel', source: 'Chat' }),
+  c({ id: 'WEB-230', space: 'web-app', status: 'Deployed', type: 'Deployment', title: 'Release 2.4.1', assignee: 'Lena Kraus', due: '2026-11-12', version: 'v2.4.1' }),
 
   // ---------- Mobile App
-  c({ id: 'MOB-118', space: 'mobile-app', status: 'To do', type: 'Feature', title: 'Push notification for assigned requests', assignee: 'Kai Chen', priority: 'High', points: 5, start: '2026-11-18', due: '2026-11-24' }),
-  c({ id: 'MOB-121', space: 'mobile-app', status: 'To do', type: 'Bug', title: 'Contact avatars blank on Android 15', assignee: null, points: 2, due: '2026-11-23', source: 'Chat', contact: 'Priya Mehta' }),
-  c({ id: 'MOB-112', space: 'mobile-app', status: 'In progress', type: 'Feature', title: 'Offline drafts for chat replies', assignee: 'Kai Chen', points: 8, start: '2026-11-11', due: '2026-11-22', branch: 'feat/112-offline-drafts', pr: '#215', build: 'running' }),
-  c({ id: 'MOB-115', space: 'mobile-app', status: 'In progress', type: 'Bug', title: 'App crashes when opening a merged thread', assignee: 'Lena Kraus', priority: 'Urgent', points: 3, start: '2026-11-15', due: '2026-11-18', source: 'Chat', contact: 'Marco Rossi' }),
-  c({ id: 'MOB-109', space: 'mobile-app', status: 'In review', type: 'Feature', title: 'Shift status toggle in profile', assignee: 'Kai Chen', points: 3, due: '2026-11-19', pr: '#211', build: 'passed' }),
-  c({ id: 'MOB-104', space: 'mobile-app', status: 'Ready for release', type: 'Bug', title: 'Keyboard covers composer on small iPhones', assignee: 'Lena Kraus', points: 2, due: '2026-11-17' }),
-  c({ id: 'MOB-100', space: 'mobile-app', status: 'Released', type: 'Deployment', title: 'iOS 3.8.0 to App Store', assignee: 'Arif Sarkar', points: 1, due: '2026-11-10', version: '3.8.0' }),
+  c({ id: 'MOB-118', space: 'mobile-app', status: 'To do', type: 'Feature', title: 'Push notification for assigned requests', assignee: 'Kai Chen', priority: 'High', start: '2026-11-18', due: '2026-11-24' }),
+  c({ id: 'MOB-121', space: 'mobile-app', status: 'To do', type: 'Bug', title: 'Contact avatars blank on Android 15', assignee: null, due: '2026-11-23', source: 'Chat', contact: 'Priya Mehta' }),
+  c({ id: 'MOB-112', space: 'mobile-app', status: 'In progress', type: 'Feature', title: 'Offline drafts for chat replies', assignee: 'Kai Chen', start: '2026-11-11', due: '2026-11-22', branch: 'feat/112-offline-drafts', pr: '#215', build: 'running' }),
+  c({ id: 'MOB-115', space: 'mobile-app', status: 'In progress', type: 'Bug', title: 'App crashes when opening a merged thread', assignee: 'Lena Kraus', priority: 'Urgent', start: '2026-11-15', due: '2026-11-18', source: 'Chat', contact: 'Marco Rossi' }),
+  c({ id: 'MOB-109', space: 'mobile-app', status: 'In review', type: 'Feature', title: 'Shift status toggle in profile', assignee: 'Kai Chen', due: '2026-11-19', pr: '#211', build: 'passed' }),
+  c({ id: 'MOB-104', space: 'mobile-app', status: 'Ready for release', type: 'Bug', title: 'Keyboard covers composer on small iPhones', assignee: 'Lena Kraus', due: '2026-11-17' }),
+  c({ id: 'MOB-100', space: 'mobile-app', status: 'Released', type: 'Deployment', title: 'iOS 3.8.0 to App Store', assignee: 'Arif Sarkar', due: '2026-11-10', version: '3.8.0' }),
 
   // ---------- Billing board (Acme Pay)
-  c({ id: 'PAY-262', space: 'billing-board', status: 'New', type: 'Support issue', title: 'Proration applied twice on plan change', assignee: null, priority: 'Urgent', points: 2, due: '2026-11-18', ticket: '#1042', contact: 'John Carter', source: 'Chat' }),
-  c({ id: 'PAY-264', space: 'billing-board', status: 'New', type: 'Support issue', title: 'Invoice PDF shows wrong VAT number', assignee: null, points: 1, ticket: '#1035', contact: 'John Carter', source: 'Email' }),
-  c({ id: 'PAY-257', space: 'billing-board', status: 'Investigating', type: 'System issue', title: 'Payouts delayed for EUR accounts', assignee: 'Lena Kraus', priority: 'High', points: 5, start: '2026-11-16', due: '2026-11-19', source: 'Chat' }),
-  c({ id: 'PAY-255', space: 'billing-board', status: 'Fix in progress', type: 'Feature', title: 'Refund confirmation email template', assignee: 'Tanvir Ahmed', points: 2, due: '2026-11-20' }),
-  c({ id: 'PAY-251', space: 'billing-board', status: 'Waiting on customer', type: 'Support issue', title: 'Refund not received after 10 days', assignee: 'Omar Faruk', priority: 'High', points: 1, due: '2026-11-19', ticket: '#1040', contact: 'Yuki Tanaka', source: 'Email' }),
-  c({ id: 'PAY-248', space: 'billing-board', status: 'Investigating', type: 'Bug', title: 'Two-factor codes arriving late', assignee: 'Lena Kraus', priority: 'High', points: 3, due: '2026-11-20', ticket: '#1031', contact: 'Ana Lopez', source: 'Chat' }),
+  c({ id: 'PAY-262', space: 'billing-board', status: 'New', type: 'Support issue', title: 'Proration applied twice on plan change', assignee: null, priority: 'Urgent', due: '2026-11-18', ticket: '#1042', contact: 'John Carter', source: 'Chat' }),
+  c({ id: 'PAY-264', space: 'billing-board', status: 'New', type: 'Support issue', title: 'Invoice PDF shows wrong VAT number', assignee: null, ticket: '#1035', contact: 'John Carter', source: 'Email' }),
+  c({ id: 'PAY-257', space: 'billing-board', status: 'Investigating', type: 'System issue', title: 'Payouts delayed for EUR accounts', assignee: 'Lena Kraus', priority: 'High', start: '2026-11-16', due: '2026-11-19', source: 'Chat' }),
+  c({ id: 'PAY-255', space: 'billing-board', status: 'Fix in progress', type: 'Feature', title: 'Refund confirmation email template', assignee: 'Tanvir Ahmed', due: '2026-11-20', source: 'Slack', fromSlack: { channel: '#billing', by: 'Tanvir Ahmed' } }),
+  c({ id: 'PAY-251', space: 'billing-board', status: 'Waiting on customer', type: 'Support issue', title: 'Refund not received after 10 days', assignee: 'Omar Faruk', priority: 'High', due: '2026-11-19', ticket: '#1040', contact: 'Yuki Tanaka', source: 'Email' }),
+  c({ id: 'PAY-248', space: 'billing-board', status: 'Investigating', type: 'Bug', title: 'Two-factor codes arriving late', assignee: 'Lena Kraus', priority: 'High', due: '2026-11-20', ticket: '#1031', contact: 'Ana Lopez', source: 'Chat' }),
 ]
 
 // Rich detail for the showcase card; other cards get sensible defaults in the drawer.
@@ -88,7 +88,6 @@ export const CARD_DETAIL = {
     watchers: ['Rafi Hasan', 'Arif Sarkar'],
     estimate: '4h',
     tracked: '3h 10m',
-    sprint: 'Sprint 24',
     subtasks: [
       { t: 'Reproduce on Safari 17.1', done: true, who: 'Lena Kraus' },
       { t: 'Guard profile read until redirect resolves', done: true, who: 'Lena Kraus' },
@@ -97,6 +96,8 @@ export const CARD_DETAIL = {
     ],
     related: [{ id: 'WEB-240', rel: 'Depended on (done today)', title: 'Refactor auth service token refresh' }],
     docs: ['Release checklist'],
+    attachments: [{ name: 'safari-console.png', size: '184 KB' }, { name: 'login-flow.har', size: '1.2 MB' }],
+    reminder: '1 day before',
     aiReview: 'Small, focused change. Null guard added in two places; test covers the redirect path. No security concerns found.',
     comments: [
       { who: 'Marco Rossi', when: 'Yesterday 16:40', text: 'Still happening for two of our users this morning. Is there a workaround?', customer: true },

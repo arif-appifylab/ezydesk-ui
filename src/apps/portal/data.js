@@ -1,8 +1,10 @@
 // Mock data for the Acme client portal (customer: Marco Rossi, Rossi Labs). Today is Tue 17 Nov 2026.
-// Requests are Marco's real requests from the dashboard (src/pages/tickets/data.js): same ids, subjects and status.
-import { REQUESTS as DESK_REQUESTS } from '../../pages/tickets/data'
+// Requests are not copied here: the portal reads the shared request store (src/pages/tickets/store.js),
+// so it shows the same ids, subjects, status and conversation as the desk, and changes go both ways.
+import { threadFor } from '../../pages/tickets/data'
 
 export const STATUS = {
+  approval: { label: 'Waiting for approval', tone: 'warn' },
   open: { label: 'Open', tone: 'info' },
   progress: { label: 'In progress', tone: 'acc' },
   waiting: { label: 'Awaiting your reply', tone: 'warn' },
@@ -12,31 +14,33 @@ export const STATUS = {
 // Dashboard status → what the client sees
 const PORTAL_STATUS = { Open: 'open', 'In progress': 'progress', 'Pending customer': 'waiting', Resolved: 'resolved', Closed: 'resolved' }
 // Dashboard card column → step on the client's "Linked work" tracker (Planned · In progress · In review · Done)
-const PORTAL_STEP = { Backlog: 'Planned', 'To do': 'Planned', 'In progress': 'In progress', 'Code review': 'In review', QA: 'In review', Done: 'Done' }
-// Client-facing details the dashboard row doesn't carry: last update line, open date, and work tracked on the
-// Rossi Labs project board (Phase 2 board below) rather than on an internal card.
-const PORTAL_EXTRA = {
-  1047: { updated: 'Yesterday', by: 'Rafi Hasan', opened: '12 Nov', card: 'In progress' },
-  1041: { updated: '2h ago', by: 'Lena Kraus', opened: '13 Nov' },
-  1039: { updated: '3h ago', by: 'Tanvir Ahmed', opened: '13 Nov' },
-  1034: { updated: 'Yesterday', by: 'Rafi Hasan', opened: '12 Nov' },
-  1032: { updated: 'Yesterday', by: 'Rafi Hasan', opened: '9 Nov', card: 'Done' },
-  1009: { updated: '28 Oct', by: 'Tanvir Ahmed', opened: '27 Oct' },
-}
-export const REQUESTS = DESK_REQUESTS
-  .filter((r) => r.contact?.email === 'marco@rossilabs.it')
-  .map((r) => ({
-    id: r.id, subject: r.subject, product: r.product, status: PORTAL_STATUS[r.status], agent: r.assignee,
-    card: r.card ? PORTAL_STEP[r.card.column] : undefined, ...PORTAL_EXTRA[r.id],
-  }))
+const PORTAL_STEP = { New: 'Planned', Backlog: 'Planned', 'To do': 'Planned', Investigating: 'In progress', 'In progress': 'In progress', 'Code review': 'In review', QA: 'In review', Done: 'Done', Deployed: 'Done' }
+// Work tracked on the Rossi Labs project board (Phase 2 board below) rather than on an internal card.
+const PROJECT_STEP = { 1047: 'In progress', 1032: 'Done' }
+const ENGINEERS = ['Lena Kraus', 'Kai Chen']
 
-export const THREAD_1041 = [
-  { id: 1, who: 'Marco Rossi', you: true, time: '13 Nov, 10:04', text: 'Since this morning two of our users on Safari 17 get sent back to the login page after entering their password. Chrome works fine.' },
-  { id: 2, who: 'Rafi Hasan', role: 'Acme Support', time: '13 Nov, 10:21', text: 'Thanks Marco. I can reproduce this on Safari 17.1. I have passed it to our engineers and linked it to their work item, so you will see updates here.' },
-  { id: 3, sys: true, time: '14 Nov', text: 'Linked work moved to In progress' },
-  { id: 4, who: 'Lena Kraus', role: 'Acme Engineering', time: 'Today, 08:40', text: 'Found it: a cookie setting Safari now blocks. The fix is in review and ships with Acme CRM 2.4.2 on Thursday 19 Nov.' },
-  { id: 5, sys: true, time: 'Today, 08:42', text: 'Linked work moved to In review' },
-]
+/** A desk request as the client sees it. */
+export function toPortal(r) {
+  const last = [...threadFor(r)].reverse().find((m) => m.kind === 'customer' || m.kind === 'agent')
+  return {
+    id: r.id, subject: r.subject, product: r.product, agent: r.assignee,
+    status: r.approval?.state === 'Waiting' && r.status !== 'Closed' ? 'approval' : PORTAL_STATUS[r.status] ?? 'open',
+    requester: r.contact.name, participants: r.participants ?? [], updated: r.updated, opened: r.created,
+    csat: r.csat, csatComment: r.csatComment, closed: r.status === 'Closed', approval: r.approval,
+    by: last ? (last.kind === 'customer' ? last.who : last.who) : r.assignee || 'Acme Support',
+    card: PROJECT_STEP[r.id] ?? (r.card ? PORTAL_STEP[r.card.column] ?? 'In progress' : undefined),
+  }
+}
+/** The requests of one company, newest first (the store keeps new requests on top). Internal child requests and trackers never show. */
+export const portalRequests = (rows, company) => rows.filter((r) => r.contact?.company === company && !r.tracker && r.contact?.tag !== 'internal').map(toPortal)
+/** The requests one person can see in the chat widget's Requests space. */
+export const requestsOf = (rows, email) => rows.filter((r) => r.contact?.email === email && !r.tracker).map(toPortal)
+/** The conversation the client sees: no internal notes, only customer-visible events. */
+export const portalThread = (r, me) => threadFor(r)
+  .filter((m) => m.kind === 'customer' || m.kind === 'agent' || (m.kind === 'event' && m.pub))
+  .map((m, i) => (m.kind === 'event'
+    ? { id: i, sys: true, time: m.at, text: m.text }
+    : { id: i, who: m.who, you: m.kind === 'customer' && m.who === me, role: m.kind === 'agent' ? (ENGINEERS.includes(m.who) ? 'Acme Engineering' : 'Acme Support') : undefined, time: m.at, text: m.text, files: m.files }))
 
 export const CARDS = [
   { col: 'Planned', title: 'Data migration · 2019–2022 deals', meta: 'Starts 23 Nov' },
@@ -70,17 +74,7 @@ export const PAST = [
     actions: ['Rossi Labs: share deal export by 5 Nov', 'Acme: set up workspace and roles'] },
 ]
 
-export const KB_CATS = [
-  { name: 'Getting started', n: 8 }, { name: 'Contacts & data', n: 12 }, { name: 'Integrations', n: 9 },
-  { name: 'Billing', n: 6 }, { name: 'Security & SSO', n: 5 }, { name: 'Pipelines & deals', n: 10 },
-]
-export const KB = [
-  { id: 'k1', title: 'Set up SAML single sign-on', cat: 'Security & SSO', body: ['SSO is available on the Business plan.', 'In Settings → Security, choose SAML and paste your identity provider metadata URL.', 'Test with one user before turning on "Require SSO" for everyone.'] },
-  { id: 'k2', title: 'Import deals from a CSV file', cat: 'Contacts & data', body: ['Go to Deals → Import and upload your file.', 'Match each column to a field. Custom fields must exist before the import.', 'You get an email when the import finishes.'] },
-  { id: 'k3', title: 'Webhook events and retries', cat: 'Integrations', body: ['Webhooks are sent for contact, deal and pipeline changes.', 'Failed deliveries are retried 5 times over 24 hours.', 'See delivery history in Settings → Webhooks.'] },
-  { id: 'k4', title: 'Export contacts as CSV', cat: 'Contacts & data', body: ['Open Contacts and pick a view.', 'Choose Export as CSV from the menu.', 'Large exports are emailed when ready.'] },
-  { id: 'k5', title: 'Add and remove seats', cat: 'Billing', body: ['Admins can change seats in Settings → Billing.', 'New seats are charged pro rata.', 'Removed seats are credited at the end of the cycle.'] },
-]
+// Help center articles come from the one article list (src/data/articles.js), filtered to what is shown in the portal.
 
 export const CHANGELOG = [
   { v: '2.4.2', date: 'Thu 19 Nov', upcoming: true, items: [['Fixed', 'Login loop on Safari 17'], ['Fixed', 'CSV export now includes custom field columns']] },
@@ -92,19 +86,7 @@ export const CHANGELOG = [
 export const CL_TONE = { New: 'acc', Improved: 'info', Fixed: 'ok' }
 
 
-export const THREAD_1032 = [
-  { id: 1, who: 'Marco Rossi', you: true, time: '9 Nov, 09:30', text: 'We need SSO for our 40 users before the Phase 2 rollout. Our identity provider is Okta.' },
-  { id: 2, who: 'Rafi Hasan', role: 'Acme Support', time: '9 Nov, 10:05', text: 'Happy to help. Let us set it up together on a short call tomorrow, I have sent you an invite.' },
-  { id: 3, sys: true, time: '10 Nov', text: 'Linked work moved to Done' },
-  { id: 4, who: 'Rafi Hasan', role: 'Acme Support', time: 'Yesterday, 15:10', text: 'SAML is set up and tested with two users. Has everyone signed in once? Then you can turn on "Require SSO" in Settings, Security, and I will close this request.' },
-]
 
-export const THREAD_1047 = [
-  { id: 1, who: 'Marco Rossi', you: true, time: '12 Nov, 14:20', text: 'When a deal changes stage our webhook endpoint sometimes times out, and we never get that event again. Can Acme retry failed deliveries?' },
-  { id: 2, who: 'Rafi Hasan', role: 'Acme Support', time: '12 Nov, 15:02', text: 'Retries exist for contact events today. Deal events are being added by our engineers as part of your Phase 2 work.' },
-  { id: 3, sys: true, time: '13 Nov', text: 'Linked work moved to In progress' },
-  { id: 4, who: 'Rafi Hasan', role: 'Acme Support', time: 'Yesterday, 16:45', text: 'Quick question so we pick the right default: should a failed delivery be retried 5 times over 24 hours, or would you prefer a shorter window?' },
-]
 
 export const NOTIFS = [
   { id: 'n1', text: 'Lena Kraus replied on #1041', time: '2h ago', unread: true, to: '/requests/1041' },
@@ -114,11 +96,7 @@ export const NOTIFS = [
 
 export const ME = { name: 'Marco Rossi', email: 'marco@rossilabs.it', company: 'Rossi Labs', role: 'Head of operations', zone: 'Europe/Rome (GMT+1)' }
 
-export const TEAM = [
-  { name: 'Marco Rossi', email: 'marco@rossilabs.it', access: 'Admin' },
-  { name: 'Giulia Bianchi', email: 'giulia@rossilabs.it', access: 'Can view and create requests' },
-  { name: 'Luca Ferri', email: 'luca@rossilabs.it', access: 'View only' },
-]
+// People with access come from the portal settings store (src/pages/portal-admin/store.js): same list and roles as the admin page.
 
 // Open slots in Rafi Hasan's Morning shift (09:00–17:00 GMT+6 = 04:00–12:00 CET), 45 minutes like the original
 export const RESCHEDULE_SLOTS = [

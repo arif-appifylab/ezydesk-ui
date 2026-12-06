@@ -19,7 +19,7 @@ const PAY_HOST = 'pay.ezydesk.app/acme'
 export const payLink = (id) => `${PAY_HOST}/${id}`
 
 // Channels that can show a rich card. SMS and email get plain text with the link.
-const RICH = ['chat', 'messenger', 'instagram', 'whatsapp', 'telegram', 'viber']
+const RICH = ['chat', 'messenger', 'instagram', 'whatsapp', 'telegram', 'viber', 'discord']
 
 const rand = (n) => Array.from({ length: n }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789'[Math.floor(Math.random() * 34)]).join('')
 const stamp = () => '2611171' + String(Math.floor(Math.random() * 1000)).padStart(3, '0')

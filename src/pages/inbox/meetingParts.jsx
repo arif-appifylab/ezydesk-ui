@@ -34,7 +34,7 @@ export function MeetingCard({ m, t, onEnd }) {
         </div>
         {live && (
           <div className="row" style={{ gap: 6, marginTop: 10 }}>
-            <Link to="/meeting/room" target="_blank" rel="noreferrer" className="vela-btn vela-btn--primary vela-btn--sm"><Video strokeWidth={SW} aria-hidden="true" />Join</Link>
+            <Link to={`/meeting/room?with=${encodeURIComponent(t.name)}&title=${encodeURIComponent(`Call with ${t.name}`)}&thread=${t.id}`} target="_blank" rel="noreferrer" className="vela-btn vela-btn--primary vela-btn--sm"><Video strokeWidth={SW} aria-hidden="true" />Join</Link>
             <button type="button" className="vela-btn vela-btn--ghost vela-btn--sm" onClick={onEnd}>End meeting</button>
           </div>
         )}

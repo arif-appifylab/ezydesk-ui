@@ -1,30 +1,45 @@
 import './orgs.css'
-import { useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Search, Eye, Ban, RotateCcw, CalendarPlus, Gauge, UserCog, Download, Trash2, Undo2, ArrowLeft, MoreHorizontal,
-  ShieldAlert, Clock, ExternalLink, CheckCircle2, Circle, Mail, Phone, Globe, LogOut, Send,
+  ShieldAlert, Clock, CheckCircle2, Circle, Building2, Phone, Globe, LogOut, Send, Receipt, Sparkles,
 } from 'lucide-react'
 import {
   PageHeader, Button, Chip, Input, Select, Tabs, Table, KpiRow, Panel, Field, Textarea, Avatar, Progress, Empty,
   Menu, MenuItem, Switch, Checkbox, cx,
 } from '../../../../components/ui'
-import { STAFF_ME } from '../../data'
-import { OrgName, StatusChip, ConfirmModal, Meter, fmt, useOrgs, initials, Health } from '../../admin-kit'
-import { useImpersonation, toast } from '../../Shell'
+import { STAFF, STAFF_ME } from '../../data'
+import { OrgName, StatusChip, ConfirmModal, ImpersonateDialog, Meter, fmt, useOrgs, initials, Health, SelectV, Badge } from '../../admin-kit'
+import { useImpersonation, toast, toastUndo } from '../../Shell'
 import {
-  DEFAULT_LIMITS, ORG_LIMITS, LIMIT_LABELS, LIMIT_UNITS, STORAGE_USED, CHANNELS_USED, membersOf, productsOf, channelsOf,
-  MODULES, modulesOf, ORG_FLAGS, NOTES, ACTIVITY, IMP_HISTORY, SETUP_STEPS, SETUP,
-} from './org-data'
+  LIMIT_KEYS, OVERRIDE_KEYS, LIMIT_LABELS, LIMIT_UNITS, CHANNELS_USED, MODULES, useLimits, limitsOf, usageOf, overridesOf, setOrgLimits,
+  PLANS, planById, SUB_STATUS, useSubs, priceOf, money, changePlan, cancelSub, undoCancelSub, useInvoices, useRecovery,
+  creditsOf, useCreditGrants, useSupportAccess, accessStateOf, requestApproval, pendingApprovalFor,
+  useFlags, flagOnFor, flagSource, setFlagForOrg, restoreFlagTargets, useModules, setModule, suspendOrg, reactivateOrg, updateOrg, logAudit,
+  addDataRequest, cancelOrgDeletion, useStatusCounts, downloadCsv, nowLabel, useAuditLog, findOrg,
+} from '../../store'
+import { createStore, useStore } from '../../../../pages/settings/toast'
+import { CreditsPanel, GrantCreditsDialog, InvoiceStatus } from '../billing/kit'
+import { membersOf, productsOf, channelsOf, NOTES, ACTIVITY, IMP_HISTORY, SETUP_STEPS, SETUP } from './org-data'
+import { useUsers } from '../users/store'
 
-const now = () => `Today ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
-const limitsOf = (o) => ({ ...DEFAULT_LIMITS, ...ORG_LIMITS[o.id], ...o.limits })
-const usageOf = (o) => ({ seats: o.seats, products: o.products, channels: CHANNELS_USED[o.id] ?? 1, chats: o.chats30, ai: o.aiActions30, storage: STORAGE_USED[o.id] ?? 1, api: Math.round(o.chats30 / 40) })
-
-/* activity + notes the staff add during this tab */
-const extraActivity = {}
-const notesStore = { ...NOTES }
-const logActivity = (id, text) => { extraActivity[id] = [[now(), text, `EzyDesk staff · ${STAFF_ME.name}`], ...(extraActivity[id] ?? [])] }
+/* notes staff add, list filters and success managers: kept while you move around the admin */
+const notesStore = createStore({ ...NOTES })
+const filtersStore = createStore({})
+const csmStore = createStore({})
+const ORG_FLAG_KEYS = ['ai-agent-v2', 'wa-flows', 'new-composer', 'co-browse', 'voice-notes']
+/** Members shown on the org page: the people in Users first (same names, roles and 2FA), then the rest of the demo list. */
+function useMembers(o) {
+  const users = useUsers().filter((u) => u.org === o.id)
+  const gen = membersOf(o).filter((m) => !users.some((u) => u.name === m.name) && !(m.role === 'Owner' && users.some((u) => u.role === 'Owner')))
+  return [...users.map((u) => ({ name: u.name, email: u.email, role: u.role, twofa: u.twofa, seen: u.status === 'blocked' ? 'Blocked' : u.seen })), ...gen].slice(0, Math.max(users.length, Math.min(o.seats, o.id === 'acme' ? 13 : 8)))
+}
+/** Org activity: seeded events plus what staff did to this org in the audit log this session. */
+function useActivity(o) {
+  const audit = useAuditLog().filter((a) => a.org === o.id).map((a) => [`Today ${a.t}`, `${a.action}: ${a.target}${a.reason ? ` · ${a.reason}` : ''}`, `EzyDesk staff · ${a.actor}`])
+  return [...audit, ...(ACTIVITY[o.id] ?? ACTIVITY.default)]
+}
 
 const LISTS = {
   all: { title: 'All organizations', sub: 'Every organization on EzyDesk', filter: () => true },
@@ -41,44 +56,35 @@ function useActions() {
   return { action, open, close: () => setAction(null) }
 }
 
+const EXPORT_PARTS = ['Conversations and messages', 'Contacts, companies and deals', 'Requests and projects', 'Help center and docs', 'Settings and automations', 'Audit log']
+
 function OrgActions({ action, close }) {
-  const [, update] = useOrgs()
-  const { start } = useImpersonation()
   const [opt, setOpt] = useState({})
   const o = action?.org
+  const members = useMembers(o ?? { id: '', seats: 0, domain: '', owner: '', name: '', status: '' })
+  const subs = useSubs()
+  const subOf0 = (id) => subs[id]
   if (!o) return null
   const set = (k) => (e) => setOpt((s) => ({ ...s, [k]: e?.target ? e.target.value : e }))
-  const done = (msg, activity) => { if (activity) logActivity(o.id, activity); toast(msg); setOpt({}); close() }
+  const done = (msg) => { toast(msg); setOpt({}); close() }
   const common = { open: true, onClose: () => { setOpt({}); close() } }
-  const members = membersOf(o)
 
   switch (action.type) {
     case 'impersonate':
-      return (
-        <ConfirmModal {...common} title={`Impersonate ${o.name}`} confirmLabel="Start session"
-          body={<>You will see EzyDesk as <b>{o.owner}</b> (owner) sees it. Every page you open and every change you make is recorded in the impersonation log{o.status === 'suspended' ? <>. The organization is suspended, so the session is <b>read-only</b></> : null}.</>}
-          onConfirm={(reason) => { start(o, reason); done(`Session started for ${o.name}. End it from the banner at the top.`, `Impersonation started: ${reason}`) }}>
-          <div className="grid g2">
-            <Field label="Session length"><Select value={opt.len ?? '30 minutes'} onChange={set('len')} options={['30 minutes', '1 hour', '2 hours']} /></Field>
-            <Field label="Access"><Select value={opt.access ?? (o.status === 'suspended' ? 'Read-only' : 'Read and write')} onChange={set('access')} options={o.status === 'suspended' ? ['Read-only'] : ['Read and write', 'Read-only']} /></Field>
-          </div>
-          <label className="row small"><Checkbox checked label="Notify owner" /> Email {o.owner} that EzyDesk support accessed the workspace</label>
-        </ConfirmModal>
-      )
+      return <ImpersonateDialog org={o} onClose={common.onClose} />
     case 'suspend':
       return (
         <ConfirmModal {...common} danger title={`Suspend ${o.name}`} confirmLabel="Suspend organization"
-          body={<>All {o.seats} members are signed out and cannot sign in. Channels stop sending and receiving, the chat widget hides on {o.domain}, and automations and AI agents pause. Data is kept.</>}
-          onConfirm={(reason) => { update(o.id, { prevStatus: o.status, status: 'suspended', suspendReason: reason }); done(`${o.name} is suspended`, `Suspended: ${reason}`) }}>
+          body={<>All {o.seats} members are signed out and cannot sign in. Channels stop sending and receiving, the chat widget hides on {o.domain}, and automations and AI agents pause. Data is kept. {o.owner} (owner) is emailed the reason and how to appeal.</>}
+          onConfirm={(reason) => { suspendOrg(o.id, reason, opt.cat ?? 'Abuse or spam'); done(`${o.name} is suspended`) }}>
           <Field label="Category"><Select value={opt.cat ?? 'Abuse or spam'} onChange={set('cat')} options={['Abuse or spam', 'Terms of service violation', 'Security concern', 'Owner request', 'Legal request']} /></Field>
-          <label className="row small"><Checkbox checked label="Email the owner" /> Email {o.owner} with the reason and how to appeal</label>
         </ConfirmModal>
       )
     case 'reactivate':
       return (
         <ConfirmModal {...common} title={`Reactivate ${o.name}`} confirmLabel="Reactivate"
           body={<>Members can sign in again and channels reconnect. Suspended for: <b>{o.suspendReason ?? 'not recorded'}</b>.</>}
-          onConfirm={(reason) => { update(o.id, { status: o.prevStatus && o.prevStatus !== 'suspended' ? o.prevStatus : 'active', suspendReason: null }); done(`${o.name} is active again`, `Reactivated: ${reason}`) }} />
+          onConfirm={(reason) => { reactivateOrg(o.id, reason); done(`${o.name} is active again`) }} />
       )
     case 'extend':
       return (
@@ -88,7 +94,9 @@ function OrgActions({ action, close }) {
             const days = Number((opt.days ?? '7 days').split(' ')[0]); const [d, m] = o.trialEnds.split(' ')
             const end = new Date(`${d} ${m} 2026`); end.setDate(end.getDate() + days)
             const label = end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-            update(o.id, { trialEnds: label }); done(`Trial for ${o.name} now ends on ${label}`, `Trial extended by ${days} days to ${label}: ${reason}`)
+            updateOrg(o.id, { trialEnds: label })
+            logAudit({ action: 'Trial extended', org: o.id, target: o.name, reason, before: { trial_ends: o.trialEnds }, after: { trial_ends: label } })
+            done(`Trial for ${o.name} now ends on ${label}`)
           }}>
           <Field label="Extend by"><Select value={opt.days ?? '7 days'} onChange={set('days')} options={['7 days', '14 days', '30 days']} /></Field>
         </ConfirmModal>
@@ -96,20 +104,21 @@ function OrgActions({ action, close }) {
     case 'limits': {
       const cur = limitsOf(o)
       const val = (k) => opt[k] ?? cur[k]
+      const exp = opt.exp ?? '31 Dec 2026'
       return (
         <ConfirmModal {...common} title={`Change limits for ${o.name}`} confirmLabel="Save limits"
-          body="Changes apply right away. Overrides show in Limits & quotas › Org overrides."
+          body={<>Values different from the {o.status === 'trial' ? 'trial' : `${planById(subOf0(o.id)?.plan).name} plan`} become overrides and show in Limits & quotas, Org overrides. To give more AI, grant AI credits instead.</>}
           onConfirm={(reason) => {
-            const next = Object.fromEntries(Object.keys(DEFAULT_LIMITS).map((k) => [k, Number(val(k))]))
-            update(o.id, { limits: next, limitsExpire: opt.exp ?? '31 Dec 2026' }); done(`Limits updated for ${o.name}`, `Limits changed until ${opt.exp ?? '31 Dec 2026'}: ${reason}`)
+            const n = setOrgLimits(o.id, Object.fromEntries(OVERRIDE_KEYS.map((k) => [k, Number(val(k))])), exp, reason)
+            done(n ? `Limits updated for ${o.name}` : 'No limits changed')
           }}>
           <div className="grid g2">
-            {Object.keys(DEFAULT_LIMITS).map((k) => (
-              <Field key={k} label={`${LIMIT_LABELS[k]}${LIMIT_UNITS[k] ? ' (GB)' : ''}`} hint={`Default ${fmt(DEFAULT_LIMITS[k])}`}>
+            {OVERRIDE_KEYS.map((k) => (
+              <Field key={k} label={`${LIMIT_LABELS[k]}${LIMIT_UNITS[k] ? ' (GB)' : ''}`} hint={`Now ${fmt(cur[k])}`}>
                 <Input type="number" min="0" value={val(k)} onChange={set(k)} />
               </Field>
             ))}
-            <Field label="Override expires"><Select value={opt.exp ?? '31 Dec 2026'} onChange={set('exp')} options={['31 Dec 2026', '31 Jan 2027', '31 Mar 2027', 'Never']} /></Field>
+            <Field label="Override expires"><Select value={exp} onChange={set('exp')} options={['31 Dec 2026', '31 Jan 2027', '31 Mar 2027', 'Never']} /></Field>
           </div>
         </ConfirmModal>
       )
@@ -118,47 +127,91 @@ function OrgActions({ action, close }) {
       const others = members.filter((m) => m.role !== 'Owner')
       const pick = opt.to ?? others[0]?.name
       return (
-        <ConfirmModal {...common} title={`Reset owner of ${o.name}`} confirmLabel="Change owner"
-          body={<>The current owner <b>{o.owner}</b> becomes an admin. The new owner gets an email to confirm and must set up two-factor sign-in.</>}
+        <ConfirmModal {...common} title={`Transfer ownership of ${o.name}`} confirmLabel="Send transfer request"
+          body={<>The current owner <b>{o.owner}</b> stays owner until the new owner confirms by email and sets up two-factor sign-in. Then {o.owner} becomes an admin.</>}
           reasonPlaceholder="For example: previous owner left the company, verified by video call with the CEO"
-          disabled={!pick} onConfirm={(reason) => { update(o.id, { owner: pick }); done(`${pick} is now the owner of ${o.name}`, `Owner changed from ${o.owner} to ${pick}: ${reason}`) }}>
+          disabled={!pick} onConfirm={(reason) => {
+            updateOrg(o.id, { pendingOwner: pick })
+            logAudit({ action: 'Ownership transfer requested', org: o.id, target: o.name, reason, before: { owner: o.owner }, after: { owner: `${pick} (waiting for confirmation)` } })
+            done(`Transfer sent. ${pick} becomes owner after confirming by email.`)
+          }}>
           <Field label="New owner"><Select value={pick} onChange={set('to')} options={others.map((m) => m.name)} /></Field>
         </ConfirmModal>
       )
     }
-    case 'export':
+    case 'export': {
+      const parts = opt.parts ?? EXPORT_PARTS
+      const toggle = (x) => (on) => setOpt((s) => { const cur = s.parts ?? EXPORT_PARTS; return { ...s, parts: on ? [...cur, x] : cur.filter((y) => y !== x) } })
       return (
-        <ConfirmModal {...common} title={`Export data for ${o.name}`} confirmLabel="Start export"
-          body={<>We build a ZIP of JSON and CSV files. When it is ready, a download link valid for 7 days goes to <b>{o.owner}</b> (owner).</>}
-          reasonPlaceholder="For example: owner request, ticket #4822"
-          onConfirm={(reason) => { update(o.id, { exportState: 'Ready · link sent to owner' }); done(`Export for ${o.name} is ready. Download link emailed to ${o.owner}.`, `Data export created: ${reason}`) }}>
+        <ConfirmModal {...common} title={`Export data for ${o.name}`} confirmLabel="Start export" disabled={parts.length === 0}
+          body={<>We build a ZIP of JSON and CSV files. When it is ready, a download link valid for 7 days goes to <b>{o.owner}</b> (owner). It shows in Security, Data requests.</>}
+          reasonPlaceholder="For example: owner request, support request S-2291"
+          onConfirm={(reason) => {
+            const r = addDataRequest({ org: o.id, type: 'export', subject: parts.length === EXPORT_PARTS.length ? 'Whole workspace' : parts.join(', '), by: `${STAFF_ME.name} (EzyDesk staff)`, status: 'processing', progress: 5, note: reason })
+            updateOrg(o.id, { exportState: `${r.id} · building` })
+            logAudit({ action: 'Data export started', org: o.id, target: `${r.id} · ${r.subject}`, reason })
+            done(`Export ${r.id} started for ${o.name}. The owner gets the link when it is ready.`)
+          }}>
           <div className="adm-orgs-checks">
-            {['Conversations and messages', 'Contacts, companies and deals', 'Requests and projects', 'Help center and docs', 'Settings and automations', 'Audit log'].map((x) => (
-              <label key={x} className="row small"><Checkbox checked label={x} />{x}</label>
-            ))}
+            {EXPORT_PARTS.map((x) => <div key={x} className="row small"><Checkbox checked={parts.includes(x)} label={x} onChange={toggle(x)} /><span>{x}</span></div>)}
           </div>
         </ConfirmModal>
       )
+    }
     case 'delete': {
-      const ok = (opt.confirm ?? '').trim() === o.name
+      const pending = pendingApprovalFor(`delete:${o.id}`)
       return (
-        <ConfirmModal {...common} danger title={`Schedule deletion of ${o.name}`} confirmLabel="Schedule deletion" disabled={!ok}
-          body={<>The organization is suspended now and <b>permanently deleted</b> at the end of the grace period: all conversations, contacts, files and settings. You can cancel until then.</>}
+        <ConfirmModal {...common} danger title={`Schedule deletion of ${o.name}`} confirmLabel="Request approval" confirmText={o.name} disabled={!!pending}
+          body={pending ? <>{pending.by} already asked for this on {pending.when.replace('Today ', 'today ')}. It is waiting in Staff & roles, Approvals.</>
+            : <>Deletion needs a second staff member to approve. Once approved, the organization is suspended and <b>permanently deleted</b> at the end of the grace period: all conversations, contacts, files and settings. It can be cancelled until then.</>}
           onConfirm={(reason) => {
-            const days = Number((opt.days ?? '14 days').split(' ')[0]); const d = new Date('2026-11-17'); d.setDate(d.getDate() + days)
+            const days = Number((opt.days ?? '14 days').split(' ')[0]); const d = new Date(2026, 10, 17); d.setDate(d.getDate() + days)
             const label = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-            update(o.id, { prevStatus: o.status, status: 'deletion', deletionOn: label }); done(`${o.name} will be deleted on ${label}`, `Deletion scheduled for ${label}: ${reason}`)
+            requestApproval({ kind: 'deletion', title: `Delete ${o.name} on ${label}`, org: o.id, ref: `delete:${o.id}`, reason, changes: [`Suspended now, permanently deleted on ${label} (${days}-day grace period)`],
+              apply: (approver) => {
+                const cur = findOrg(o.id)
+                const r = addDataRequest({ org: o.id, type: 'delete', by: `${STAFF_ME.name} (EzyDesk staff)`, status: 'scheduled', due: label, note: reason })
+                updateOrg(o.id, { prevStatus: cur.status, status: 'deletion', deletionOn: label, deletionRequest: r.id })
+                logAudit({ action: 'Deletion scheduled', org: o.id, target: o.name, reason, detail: `Approved by ${approver}`, before: { status: cur.status }, after: { status: 'deletion', deletes_on: label } })
+              } })
+            done(`Deletion of ${o.name} sent for approval`)
           }}>
           <Field label="Grace period"><Select value={opt.days ?? '14 days'} onChange={set('days')} options={['7 days', '14 days', '30 days']} /></Field>
-          <Field label={<>Type <b>{o.name}</b> to confirm</>}><Input value={opt.confirm ?? ''} onChange={set('confirm')} placeholder={o.name} /></Field>
         </ConfirmModal>
       )
     }
+    case 'plan': {
+      const sub = subOf0(o.id)
+      const plan = opt.plan ?? sub.plan; const period = opt.period ?? sub.period; const when = opt.when ?? 'now'
+      const same = plan === sub.plan && period === sub.period
+      return (
+        <ConfirmModal {...common} title={`Change plan for ${o.name}`} confirmLabel="Change plan" disabled={same}
+          body={<>Now on <b>{planById(sub.plan).name}, {sub.period}</b> ({money(priceOf(sub))}). Limits and included AI credits follow the new plan. {o.owner} gets an email with the change.</>}
+          reasonPlaceholder="For example: owner asked to move to Business for SSO, support request S-2302"
+          onConfirm={(reason) => { changePlan(o.id, { plan, period, when }, reason); done(when === 'now' ? `${o.name} moved to ${planById(plan).name}` : `${o.name} moves to ${planById(plan).name} at renewal`) }}>
+          <div className="grid g2">
+            <Field label="Plan"><SelectV value={plan} onChange={(v) => setOpt((s) => ({ ...s, plan: v }))} options={PLANS.map((p) => ({ value: p.id, label: `${p.name} · ${money(p[period])}` }))} /></Field>
+            <Field label="Billing period"><SelectV value={period} onChange={(v) => setOpt((s) => ({ ...s, period: v }))} options={[{ value: 'monthly', label: 'Monthly' }, { value: 'yearly', label: 'Yearly' }]} /></Field>
+          </div>
+          {sub.status !== 'trialing' && <Field label="Takes effect"><SelectV value={when} onChange={(v) => setOpt((s) => ({ ...s, when: v }))} options={[{ value: 'now', label: 'Now, prorated on the next invoice' }, { value: 'renewal', label: `At renewal${sub.renews ? ` (${sub.renews})` : ''}` }]} /></Field>}
+        </ConfirmModal>
+      )
+    }
+    case 'cancel-sub': {
+      const sub = subOf0(o.id)
+      return (
+        <ConfirmModal {...common} danger title={`Cancel subscription for ${o.name}`} confirmLabel="Cancel subscription"
+          body={<>The {planById(sub.plan).name} plan stays active until <b>{sub.renews ?? 'the end of the period'}</b>, then the workspace moves to read-only. No refund is made. {o.owner} is emailed.</>}
+          onConfirm={(reason) => { cancelSub(o.id, reason); setOpt({}); close(); toastUndo(`Subscription for ${o.name} cancels on ${sub.renews ?? 'the end of the period'}`, () => undoCancelSub(o.id)) }} />
+      )
+    }
+    case 'credits':
+      return <GrantCreditsDialog org={o} onClose={common.onClose} />
     case 'undelete':
       return (
         <ConfirmModal {...common} title={`Cancel deletion of ${o.name}`} confirmLabel="Cancel deletion"
           body={<>Deletion on <b>{o.deletionOn}</b> is cancelled and the organization becomes active again.</>}
-          onConfirm={(reason) => { update(o.id, { status: o.prevStatus && o.prevStatus !== 'deletion' ? o.prevStatus : 'active', deletionOn: null }); done(`Deletion of ${o.name} cancelled`, `Deletion cancelled: ${reason}`) }} />
+          onConfirm={(reason) => { cancelOrgDeletion(o.id, reason); done(`Deletion of ${o.name} cancelled`) }} />
       )
     default: return null
   }
@@ -169,10 +222,12 @@ function ActionItems({ o, open }) {
   return (<>
     <MenuItem icon={Eye} onClick={() => open('impersonate', o)}>Impersonate…</MenuItem>
     {o.status === 'trial' && <MenuItem icon={CalendarPlus} onClick={() => open('extend', o)}>Extend trial…</MenuItem>}
+    <MenuItem icon={Receipt} onClick={() => open('plan', o)}>Change plan…</MenuItem>
     <MenuItem icon={Gauge} onClick={() => open('limits', o)}>Change limits…</MenuItem>
-    <MenuItem icon={UserCog} onClick={() => open('owner', o)}>Reset owner…</MenuItem>
+    <MenuItem icon={Sparkles} onClick={() => open('credits', o)}>Grant AI credits…</MenuItem>
+    <MenuItem icon={UserCog} onClick={() => open('owner', o)}>Transfer ownership…</MenuItem>
     <MenuItem icon={Download} onClick={() => open('export', o)}>Export data…</MenuItem>
-    <div className="divider" style={{ margin: '6px 0' }} />
+    <div className="ez-menu__sep" />
     {o.status === 'suspended' ? <MenuItem icon={RotateCcw} onClick={() => open('reactivate', o)}>Reactivate…</MenuItem>
       : o.status !== 'deletion' && <MenuItem icon={Ban} onClick={() => open('suspend', o)}><span className="adm-orgs-danger">Suspend…</span></MenuItem>}
     {o.status === 'deletion' ? <MenuItem icon={Undo2} onClick={() => open('undelete', o)}>Cancel deletion…</MenuItem>
@@ -183,11 +238,13 @@ function ActionItems({ o, open }) {
 /* ================= list ================= */
 function OrgList({ kind, onOpen, actions }) {
   const [orgs] = useOrgs()
-  const [q, setQ] = useState('')
-  const [type, setType] = useState('All types')
-  const [country, setCountry] = useState('All countries')
-  const [status, setStatus] = useState('Any status')
-  const [sort, setSort] = useState('Newest first')
+  const subs = useSubs()
+  const [allFilters, setFilters] = useStore(filtersStore)
+  const f = { q: '', type: 'All types', country: 'All countries', status: 'Any status', sort: 'Newest first', ...allFilters[kind] }
+  const put = (k) => (v) => setFilters((s) => ({ ...s, [kind]: { ...f, [k]: v } }))
+  const { q, type, country, status, sort } = f
+  const [setQ, setType, setCountry, setStatus, setSort] = ['q', 'type', 'country', 'status', 'sort'].map(put)
+  const counts = useStatusCounts()
   const L = LISTS[kind]
   const base = orgs.filter(L.filter)
   const types = ['All types', ...new Set(orgs.map((o) => o.type))]
@@ -219,9 +276,10 @@ function OrgList({ kind, onOpen, actions }) {
   else if (kind === 'suspended') cols.push({ key: 'reason', label: 'Reason', render: (o) => <span className="small">{o.suspendReason}</span> })
   else if (kind === 'deletion') cols.push({ key: 'del', label: 'Deleted on', render: (o) => <Chip tone="bad">{o.deletionOn}</Chip> })
   else cols.push(
+    { key: 'plan', label: 'Plan', render: (o) => <span className="small">{planById(subs[o.id]?.plan).name}{subs[o.id]?.status === 'past_due' && <> <Badge tone="bad">Past due</Badge></>}</span> },
     { key: 'seats', label: 'Seats', align: 'right' },
     { key: 'chats30', label: 'Chats 30d', align: 'right', render: (o) => fmt(o.chats30) },
-    { key: 'aiActions30', label: 'AI actions 30d', align: 'right', render: (o) => fmt(o.aiActions30) },
+    { key: 'aiActions30', label: 'AI actions', align: 'right', render: (o) => fmt(o.aiActions30) },
   )
   cols.push(
     { key: 'health', label: 'Health', width: 110, render: (o) => <Health value={o.health} /> },
@@ -238,12 +296,17 @@ function OrgList({ kind, onOpen, actions }) {
 
   const kpis = kind === 'all' ? [
     { label: 'Organizations', value: '128', delta: '+9 this month', trend: 'up' },
-    { label: 'Active', value: '105' }, { label: 'In trial', value: '14' }, { label: 'At risk', value: '6' }, { label: 'Suspended or pending deletion', value: '3' },
+    { label: 'Active', value: counts.active }, { label: 'In trial', value: counts.trial }, { label: 'At risk', value: counts['at-risk'] }, { label: 'Suspended or pending deletion', value: counts.suspended + counts.deletion },
   ] : null
+  const exportCsv = () => {
+    downloadCsv(`organizations-${kind}.csv`, [['Organization', (o) => o.name], ['Domain', (o) => o.domain], ['Status', (o) => o.status], ['Owner', (o) => o.owner], ['Plan', (o) => planById(subs[o.id]?.plan).name], ['Billing', (o) => SUB_STATUS[subs[o.id]?.status]?.[0] ?? ''], ['Seats', (o) => o.seats], ['Chats 30d', (o) => o.chats30], ['AI actions this month', (o) => o.aiActions30], ['Health', (o) => o.health], ['Created', (o) => o.created]], rows)
+    logAudit({ action: 'Data exported', target: `Organization list (${rows.length} rows)` })
+    toast(`CSV of ${rows.length} organizations downloaded`)
+  }
 
   return (
     <>
-      <PageHeader title={L.title} subtitle={L.sub} actions={<Button icon={Download} onClick={() => toast(`CSV of ${rows.length} organizations downloaded`)}>Export CSV</Button>} />
+      <PageHeader title={L.title} subtitle={L.sub} actions={<Button variant="ghost" icon={Download} onClick={exportCsv} disabled={rows.length === 0}>Export CSV</Button>} />
       {kpis && <KpiRow items={kpis} />}
       <div className="adm-orgs-toolbar">
         <Input icon={Search} placeholder="Search by name, domain or owner" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search organizations" />
@@ -257,7 +320,7 @@ function OrgList({ kind, onOpen, actions }) {
           ? <Empty title={base.length === 0 ? `No organizations ${kind === 'all' ? '' : L.title.toLowerCase()}` : 'No organizations match these filters'}>{base.length > 0 && <Button size="sm" variant="ghost" onClick={() => { setQ(''); setType('All types'); setCountry('All countries'); setStatus('Any status') }}>Clear filters</Button>}</Empty>
           : <Table rows={rows} columns={cols} onRowClick={(o) => onOpen(o.id)} />}
         {kind === 'all' && rows.length > 0 && (
-          <div className="adm-orgs-foot small muted"><span>Showing 1–{rows.length} of {rows.length === base.length ? 128 : rows.length}</span><span className="row"><Button size="sm" disabled>Previous</Button><Button size="sm" disabled={rows.length !== base.length} onClick={() => toast('Demo data shows the first page only', 'info')}>Next</Button></span></div>
+          <div className="adm-orgs-foot small muted"><span>{rows.length === base.length ? `Showing the ${rows.length} demo organizations of 128` : `${rows.length} of ${base.length} demo organizations match`}</span></div>
         )}
       </Panel>
     </>
@@ -269,22 +332,36 @@ function KV({ items }) {
   return <dl className="adm-orgs-kv">{items.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
 }
 
-function OrgDetail({ org: o, onBack, actions }) {
-  const [tab, setTab] = useState('overview')
+function OrgDetail({ org: o, onBack, actions, tab, setTab }) {
   const { active } = useImpersonation()
-  const [notes, setNotes] = useState(notesStore[o.id] ?? [])
+  const [allNotes, setAllNotes] = useStore(notesStore)
+  const notes = allNotes[o.id] ?? []
   const [draft, setDraft] = useState('')
-  const members = membersOf({ ...o })
-  const lim = limitsOf(o); const use = usageOf(o)
-  const near = Object.keys(lim).filter((k) => use[k] / lim[k] >= 0.8)
-  const activity = [...(extraActivity[o.id] ?? []), ...(ACTIVITY[o.id] ?? ACTIVITY.default)]
+  const members = useMembers(o)
+  const owner = members.find((m) => m.role === 'Owner')
+  const limits = useLimits()
+  const lim = limitsOf(o, limits); const use = usageOf(o)
+  const ovr = overridesOf(o.id, limits)
+  const sub = useSubs()[o.id]
+  const access = useSupportAccess()
+  const accessState = accessStateOf(o, access)
+  const grants = useCreditGrants()
+  const credits = creditsOf(o, limits, grants)
+  const activity = useActivity(o)
   const setup = SETUP[o.id] ?? { done: [0, 1, 2, 3, 4, 5, 6] }
-  const [modules, setModules] = useState(() => modulesOf(o))
+  const modules = useModules()[o.id] ?? {}
+  const flags = useFlags().filter((f) => ORG_FLAG_KEYS.includes(f.key))
   const imping = active?.org.id === o.id
+  const toggleModule = (m, v) => { setModule(o.id, m, v); toastUndo(`${m} turned ${v ? 'on' : 'off'} for ${o.name}`, () => setModule(o.id, m, !v)) }
+  const toggleFlag = (f, v) => {
+    const prev = { include: f.include, exclude: f.exclude }
+    setFlagForOrg(f.key, o.id, v)
+    toastUndo(`${f.name} ${v ? 'on' : 'off'} for ${o.name}`, () => restoreFlagTargets(f.key, prev))
+  }
 
   const tabs = [
     { id: 'overview', label: 'Overview' }, { id: 'members', label: 'Members' },
-    { id: 'products', label: 'Products & channels' }, { id: 'usage', label: 'Usage vs limits' },
+    { id: 'products', label: 'Products & channels' }, { id: 'billing', label: 'Plan & billing' }, { id: 'usage', label: 'Usage vs limits' },
     { id: 'flags', label: 'Feature flags' }, { id: 'notes', label: 'Notes' }, { id: 'activity', label: 'Activity' },
   ]
   return (
@@ -300,14 +377,14 @@ function OrgDetail({ org: o, onBack, actions }) {
         </div>
         <div className="row">
           <Button variant="primary" icon={Eye} onClick={() => actions.open('impersonate', o)} disabled={imping}>{imping ? 'Session active' : 'Impersonate'}</Button>
-          <Menu align="right" width={220} trigger={<Button icon={MoreHorizontal}>Actions</Button>}><ActionItems o={o} open={actions.open} /></Menu>
+          <Menu align="right" width={220} trigger={<Button icon={MoreHorizontal}>More actions</Button>}><ActionItems o={o} open={actions.open} /></Menu>
         </div>
       </div>
 
       {o.status === 'suspended' && <div className="adm-orgs-banner bad"><ShieldAlert /><span className="grow"><b>Suspended.</b> {o.suspendReason}</span><Button size="sm" onClick={() => actions.open('reactivate', o)}>Reactivate</Button></div>}
       {o.status === 'deletion' && <div className="adm-orgs-banner bad"><Trash2 /><span className="grow"><b>Permanent deletion on {o.deletionOn}.</b> Members are signed out and channels are disconnected.</span><Button size="sm" onClick={() => actions.open('undelete', o)}>Cancel deletion</Button></div>}
       {o.status === 'trial' && <div className="adm-orgs-banner info"><Clock /><span className="grow">Trial ends on <b>{o.trialEnds}</b>. Setup {setup.done.length} of {SETUP_STEPS.length} steps done.</span><Button size="sm" onClick={() => actions.open('extend', o)}>Extend trial</Button></div>}
-      {o.status === 'at-risk' && <div className="adm-orgs-banner warn"><ShieldAlert /><span className="grow"><b>Health {o.health}.</b> Chats down 71% in 30 days, email channel disconnected, no agent sign-ins for 9 days.</span><Link className="btn sm" to="/orgs/onboarding">Setup checklist</Link></div>}
+      {o.status === 'at-risk' && <div className="adm-orgs-banner warn"><ShieldAlert /><span className="grow"><b>Health {o.health}.</b> Chats down 71% in 30 days, email channel disconnected, no agent sign-ins for 9 days.</span><Link className="vela-btn vela-btn--secondary vela-btn--sm" to="/orgs/onboarding">Open setup checklist</Link></div>}
 
       <Tabs value={tab} onChange={setTab} items={tabs} className="adm-orgs-tabs" />
 
@@ -316,16 +393,19 @@ function OrgDetail({ org: o, onBack, actions }) {
           <div className="grid g21">
             <div className="stack" style={{ gap: 14 }}>
               <KpiRow items={[
-                { label: 'Chats (30 days)', value: fmt(o.chats30) }, { label: 'AI actions (30 days)', value: fmt(o.aiActions30) },
+                { label: 'Chats (30 days)', value: fmt(o.chats30) }, credits.ownKey ? { label: 'AI actions (own key)', value: fmt(o.aiActions30) } : { label: 'AI credits left', value: fmt(credits.left) },
                 { label: 'Seats used', value: `${o.seats} / ${lim.seats}` }, { label: 'Health score', value: o.health },
               ]} />
               <Panel title="Organization">
                 <KV items={[
-                  ['Owner', <span className="row"><Avatar name={o.owner} size={20} />{o.owner}</span>],
-                  ['Owner email', members[0].email], ['Created', o.created], ['Products', o.products], ['Channels', CHANNELS_USED[o.id] ?? 1],
+                  ['Owner', <span className="row"><Avatar name={o.owner} size={20} />{o.owner}{o.pendingOwner && <span className="muted small">· transfer to {o.pendingOwner} waiting for confirmation</span>}</span>],
+                  ['Owner email', owner?.email ?? '—'],
+                  ['Plan', <button className="vela-btn vela-btn--link vela-btn--sm adm-orgs-inline" onClick={() => setTab('billing')}>{planById(sub.plan).name} · {sub.period} · {SUB_STATUS[sub.status][0].toLowerCase()}</button>],
+                  ['Support access', accessState === 'granted' ? `Granted by ${access.grants[o.id].by} until ${access.grants[o.id].until}` : accessState === 'requested' ? `Requested ${access.requests[o.id].when.replace('Today ', 'today ')}, waiting for the owner` : accessState === 'review' ? 'Not granted · read-only review allowed' : accessState === 'not-required' ? 'Not required by policy' : 'Not granted'],
+                  ['Created', o.created], ['Products', o.products], ['Channels', CHANNELS_USED[o.id] ?? 1],
                   ['Data region', o.country === 'United States' || o.country === 'Mexico' ? 'US (Virginia)' : o.country === 'Bangladesh' || o.country === 'India' || o.country === 'Japan' ? 'Asia (Singapore)' : 'EU (Frankfurt)'],
-                  ['Owner 2FA', <Chip tone="ok">On</Chip>], ['Last data export', o.exportState ?? 'Never'],
-                  ['Limit overrides', o.limits || ORG_LIMITS[o.id] ? `Yes, until ${o.limitsExpire ?? '31 Dec 2026'}` : 'Uses defaults'],
+                  ['Owner 2FA', owner?.twofa ? <Chip tone="ok">On</Chip> : <Chip tone="warn">Off</Chip>], ['Last data export', o.exportState ?? (o.id === 'fjord' ? 'DR-208 · built 16 Nov' : o.id === 'northwind' ? 'DR-196 · completed' : 'Never')],
+                  ['Limit overrides', ovr.length ? <Link to={`/limits/overrides?org=${o.id}`}>{ovr.length} {ovr.length === 1 ? 'override' : 'overrides'}</Link> : (o.status === 'trial' ? 'Trial limits' : `${planById(sub.plan).name} plan limits`)],
                 ]} />
               </Panel>
             </div>
@@ -335,7 +415,7 @@ function OrgDetail({ org: o, onBack, actions }) {
                   {SETUP_STEPS.map((s, i) => <li key={s} className={setup.done.includes(i) ? 'done' : ''}>{setup.done.includes(i) ? <CheckCircle2 /> : <Circle />}{s}</li>)}
                 </ul>
               </Panel>
-              <Panel title="Recent activity" actions={<button className="small muted" onClick={() => setTab('activity')}>All</button>}>
+              <Panel title="Recent activity" actions={<Button size="sm" variant="ghost" onClick={() => setTab('activity')}>View all activity</Button>}>
                 <ul className="adm-orgs-feed">{activity.slice(0, 4).map(([w, t], i) => <li key={i}><span>{t}</span><small>{w}</small></li>)}</ul>
               </Panel>
             </div>
@@ -343,7 +423,7 @@ function OrgDetail({ org: o, onBack, actions }) {
         )}
 
         {tab === 'members' && (
-          <Panel pad={false} title={`${members.length} of ${o.seats} members shown`} actions={<Link className="small muted" to="/users/all">Manage in Users</Link>}>
+          <Panel pad={false} title={`${members.length} of ${o.seats} members shown`} actions={<Link className="small muted" to={`/users/all?org=${o.id}`}>Manage in Users</Link>}>
             <Table rows={members} columns={[
               { key: 'name', label: 'Name', render: (m) => <span className="row"><Avatar name={m.name} size={26} /><span><b>{m.name}</b><div className="xs muted">{m.email}</div></span></span> },
               { key: 'role', label: 'Role', render: (m) => m.role === 'Owner' ? <Chip tone="acc">Owner</Chip> : m.role },
@@ -362,22 +442,25 @@ function OrgDetail({ org: o, onBack, actions }) {
             </Panel>
             <Panel title="Channels" pad={false}>
               {channelsOf(o).map((c) => (
-                <div key={c.name} className="adm-orgs-line">
+                <div key={c.name + c.addr} className="adm-orgs-line">
                   <span className="grow"><b>{c.name}</b><div className="xs muted">{c.addr}</div></span>
-                  <Chip tone={c.status === 'Connected' ? 'ok' : c.status === 'Paused' ? undefined : 'bad'}>{c.status}</Chip>
+                  <Chip tone={c.status === 'Connected' ? 'ok' : c.status === 'Paused' ? undefined : c.status === 'Token expires soon' ? 'warn' : 'bad'}>{c.status}</Chip>
                 </div>
               ))}
             </Panel>
           </div>
         )}
 
+        {tab === 'billing' && <PlanTab o={o} sub={sub} credits={credits} grants={grants.filter((g) => g.org === o.id)} actions={actions} />}
+
         {tab === 'usage' && (
           <Panel title="Usage this cycle (1–30 Nov)" actions={<Button size="sm" icon={Gauge} onClick={() => actions.open('limits', o)}>Change limits</Button>}>
             <div className="adm-orgs-meters">
-              {Object.keys(DEFAULT_LIMITS).map((k) => (
+              {LIMIT_KEYS.map((k) => (
                 <div key={k}>
-                  <div className="row between small" style={{ marginBottom: 4 }}><b>{LIMIT_LABELS[k]}</b>{lim[k] !== DEFAULT_LIMITS[k] && <Chip tone="acc">Override</Chip>}</div>
-                  <Meter used={use[k]} limit={lim[k]} unit={LIMIT_UNITS[k] ?? ''} />
+                  <div className="row between small adm-orgs-meter-head"><b>{k === 'ai' ? 'AI credits (included + added)' : LIMIT_LABELS[k]}</b>{ovr.some((r) => r.res === k) && <Chip tone="acc">Override</Chip>}{k === 'ai' && credits.ownKey && <Chip>Own {credits.provider} key</Chip>}</div>
+                  {k === 'ai' && credits.ownKey ? <div className="small muted">{fmt(credits.actions)} AI actions on their own key; credits are not used.</div>
+                    : <Meter used={k === 'ai' ? credits.used : use[k]} limit={k === 'ai' ? credits.included + credits.added : lim[k]} unit={LIMIT_UNITS[k] ?? ''} />}
                 </div>
               ))}
             </div>
@@ -388,14 +471,14 @@ function OrgDetail({ org: o, onBack, actions }) {
           <div className="grid g2">
             <Panel title="Modules" actions={<span className="small muted">{Object.values(modules).filter(Boolean).length} of {MODULES.length} on</span>}>
               {MODULES.map((m) => (
-                <div key={m} className="adm-orgs-toggle"><span>{m}</span><Switch on={modules[m]} label={m} onChange={(v) => { setModules((s) => ({ ...s, [m]: v })); toast(`${m} turned ${v ? 'on' : 'off'} for ${o.name}`); logActivity(o.id, `${m} turned ${v ? 'on' : 'off'}`) }} /></div>
+                <div key={m} className="adm-orgs-toggle"><span>{m}</span><Switch on={!!modules[m]} label={`${m} for ${o.name}`} onChange={(v) => toggleModule(m, v)} /></div>
               ))}
             </Panel>
             <Panel title="Feature flags" actions={<Link className="small muted" to="/flags/flags">Flags & rollouts</Link>}>
-              {ORG_FLAGS.map(([k, label], i) => (
-                <div key={k} className="adm-orgs-toggle">
-                  <span><span>{label}</span><div className="xs faint mono">{k}</div></span>
-                  <Switch on={(o.health + i * 13) % 3 !== 0} label={label} onChange={(v) => toast(`${label} ${v ? 'enabled' : 'disabled'} for ${o.name}`)} />
+              {flags.map((f) => (
+                <div key={f.key} className="adm-orgs-toggle">
+                  <span><span>{f.name}</span><div className="xs muted">{f.key} · {flagSource(f, o.id)}</div></span>
+                  <Switch on={flagOnFor(f, o.id)} label={`${f.name} for ${o.name}`} onChange={(v) => toggleFlag(f, v)} />
                 </div>
               ))}
             </Panel>
@@ -406,8 +489,8 @@ function OrgDetail({ org: o, onBack, actions }) {
           <Panel title="Internal notes" actions={<span className="small muted">Only EzyDesk staff see these</span>}>
             <div className="stack">
               <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={`Add a note about ${o.name}`} style={{ minHeight: 72 }} />
-              <div><Button size="sm" variant="primary" disabled={!draft.trim()} onClick={() => { const next = [{ by: STAFF_ME.name, when: now(), text: draft.trim() }, ...notes]; notesStore[o.id] = next; setNotes(next); setDraft(''); toast('Note added') }}>Add note</Button></div>
-              {notes.length === 0 && <div className="small muted">No notes yet.</div>}
+              <div><Button size="sm" variant="primary" disabled={!draft.trim()} onClick={() => { setAllNotes((all) => ({ ...all, [o.id]: [{ by: STAFF_ME.name, when: nowLabel(), text: draft.trim() }, ...(all[o.id] ?? [])] })); setDraft(''); toast('Note added') }}>Add note</Button></div>
+              {notes.length === 0 && <Empty title="No notes yet">Notes are seen only by EzyDesk staff.</Empty>}
               {notes.map((n, i) => (
                 <div key={i} className="adm-orgs-note"><div className="row xs muted" style={{ marginBottom: 4 }}><Avatar name={n.by} size={18} /><b className="strong">{n.by}</b>· {n.when}</div>{n.text}</div>
               ))}
@@ -429,28 +512,68 @@ function OrgDetail({ org: o, onBack, actions }) {
   )
 }
 
+/* ================= plan & billing tab ================= */
+function PlanTab({ o, sub, credits, grants, actions }) {
+  const invoices = useInvoices().filter((i) => i.org === o.id)
+  const rec = useRecovery().cases[o.id]
+  const plan = planById(sub.plan)
+  const navigate = useNavigate()
+  return (
+    <div className="grid g2">
+      <div className="stack" style={{ gap: 14 }}>
+        <Panel title="Subscription" actions={<Button size="sm" icon={Receipt} onClick={() => actions.open('plan', o)}>Change plan</Button>}>
+          <KV items={[
+            ['Plan', <span className="row"><b>{plan.name}</b><span className="muted">· {money(priceOf(sub))} {sub.period === 'yearly' ? 'a year' : 'a month'}</span></span>],
+            ['Status', <span className="row"><Badge tone={SUB_STATUS[sub.status][1]}>{SUB_STATUS[sub.status][0]}</Badge>{sub.cancelAt && <span className="small muted">cancels on {sub.cancelAt}</span>}</span>],
+            ...(sub.status === 'trialing' ? [['Trial ends', o.trialEnds ?? '—']] : [['Renews', sub.renews ?? '—']]),
+            ...(sub.pendingPlan ? [['Scheduled change', `${planById(sub.pendingPlan.plan).name} · ${sub.pendingPlan.period} at renewal`]] : []),
+            ['Payment method', sub.card ?? 'None yet'],
+            ['Customer since', sub.since],
+            ...(sub.note ? [['Note', sub.note]] : []),
+          ]} />
+          {rec && <div className="adm-orgs-banner bad adm-orgs-banner--inset"><ShieldAlert /><span className="grow">Payment failed on {rec.attempts[0][0]}: {rec.attempts.at(-1)[1].toLowerCase()}. Next try {rec.next}.</span><Link className="vela-btn vela-btn--secondary vela-btn--sm" to={`/billing/recovery?org=${o.id}`}>Open recovery</Link></div>}
+          {!sub.cancelAt && (sub.status === 'active' || sub.status === 'past_due') && <div className="adm-orgs-plan-foot"><Button size="sm" variant="ghost" onClick={() => actions.open('cancel-sub', o)}>Cancel subscription</Button></div>}
+        </Panel>
+        <Panel title="Invoices" pad={false} actions={<Link className="small muted" to={`/billing/invoices?org=${o.id}`}>All invoices</Link>}>
+          {invoices.length === 0 ? <Empty title="No invoices yet">{sub.status === 'trialing' ? 'The first invoice is made when the trial ends.' : 'Invoices show here.'}</Empty> : (
+            <Table rows={invoices} onRowClick={(i) => navigate(`/billing/invoices?invoice=${i.id}`)} columns={[
+              { key: 'id', label: 'Invoice', render: (i) => <span className="ez-table__id">{i.id}</span> },
+              { key: 'date', label: 'Date', render: (i) => <span className="muted small">{i.date}</span> },
+              { key: 'amount', label: 'Amount', align: 'right', render: (i) => <span className="ez-mono">{money(i.amount)}</span> },
+              { key: 'status', label: 'Status', render: (i) => <InvoiceStatus status={i.status} /> },
+            ]} />
+          )}
+        </Panel>
+      </div>
+      <CreditsPanel org={o} credits={credits} grants={grants} onGrant={() => actions.open('credits', o)} />
+    </div>
+  )
+}
+
 /* ================= impersonation log ================= */
 function ImpLog({ orgs }) {
   const { log, active, stop } = useImpersonation()
   const byId = Object.fromEntries(orgs.map((o) => [o.id, o]))
   const rows = [
-    ...log.map((l) => ({ ...l, orgObj: byId[l.org.id] ?? l.org, pages: l.endedAt ? 3 : null, live: active?.id === l.id })),
+    ...log.map((l) => ({ ...l, orgObj: byId[l.org.id] ?? l.org, live: active?.id === l.id, length: `max ${l.minutes ?? 30} min` })),
     ...IMP_HISTORY.map((h) => ({ ...h, orgObj: byId[h.org] })),
   ]
+  const withAccess = STAFF.length
   return (
     <>
-      <PageHeader title="Impersonation log" subtitle="Every time EzyDesk staff viewed an organization as its users. Kept for 2 years and shown to the org owner in their audit log." />
-      <KpiRow items={[{ label: 'Sessions (30 days)', value: rows.length + 21 }, { label: 'Active now', value: active ? 1 : 0 }, { label: 'Median length', value: '18 min' }, { label: 'Staff with access', value: 4 }]} />
+      <PageHeader title="Impersonation log" subtitle="Every time EzyDesk staff viewed an organization as its users, with the reason. Each start and end is also in the platform audit log." />
+      <KpiRow items={[{ label: 'Sessions (30 days)', value: rows.length }, { label: 'Active now', value: active ? 1 : 0 }, { label: 'Median length', value: '18 min' }, { label: 'Staff who can impersonate', value: withAccess }]} />
       <Panel pad={false}>
-        <Table rows={rows} columns={[
+        {rows.length === 0 ? <Empty title="No impersonation sessions">Sessions started from an organization show here.</Empty> : <Table rows={rows} columns={[
           { key: 'org', label: 'Organization', render: (r) => <Link to={`/orgs/all?org=${r.orgObj.id}`} onClick={(e) => e.stopPropagation()}><OrgName org={r.orgObj} size="sm" sub={false} /></Link> },
           { key: 'by', label: 'Staff', render: (r) => <span className="row"><Avatar name={r.by} size={22} />{r.by}</span> },
-          { key: 'reason', label: 'Reason', render: (r) => <span className="small">{r.reason}</span> },
+          { key: 'reason', label: 'Reason', render: (r) => <span className="small">{r.ticket ? `${r.ticket} · ` : ''}{r.reason}</span> },
           { key: 'startedAt', label: 'Started', render: (r) => <span className="small muted" style={{ whiteSpace: 'nowrap' }}>{r.startedAt}</span> },
           { key: 'endedAt', label: 'Ended', render: (r) => r.live ? <Chip tone="warn">Active</Chip> : <span className="small muted" style={{ whiteSpace: 'nowrap' }}>{r.endedAt}</span> },
-          { key: 'pages', label: 'Pages viewed', align: 'right', render: (r) => r.live ? '—' : r.pages },
-          { key: 'x', label: '', align: 'right', render: (r) => r.live && <Button size="sm" icon={LogOut} onClick={() => { stop(); toast(`Impersonation of ${r.orgObj.name} ended`) }}>End</Button> },
-        ]} />
+          { key: 'access', label: 'Access', render: (r) => <span className="small">{r.access ?? 'Read-only'}</span> },
+          { key: 'length', label: 'Length', align: 'right', render: (r) => <span className="small muted adm-kit-nowrap">{r.live ? 'In progress' : r.length}</span> },
+          { key: 'x', label: '', align: 'right', render: (r) => r.live && <Button size="sm" icon={LogOut} onClick={() => { stop(); toast(`Impersonation of ${r.orgObj.name} ended`) }}>End session</Button> },
+        ]} />}
       </Panel>
     </>
   )
@@ -459,12 +582,13 @@ function ImpLog({ orgs }) {
 /* ================= onboarding ================= */
 function Onboarding({ orgs, onOpen }) {
   const list = orgs.filter((o) => SETUP[o.id] && o.status !== 'deletion')
-  const [assigned, setAssigned] = useState({})
+  const [assigned, setAssigned] = useStore(csmStore)
   return (
     <>
       <PageHeader title="Onboarding & setup" subtitle="New organizations and stalled setups. Help them reach their first answered chat." />
       <KpiRow items={[{ label: 'Signed up this month', value: 9 }, { label: 'Finished setup', value: 5 }, { label: 'Stalled (no progress 3+ days)', value: 2 }, { label: 'Median setup time', value: '2.3 days' }]} />
-      <div className="stack" style={{ gap: 12 }}>
+      <div className="stack adm-orgs-onb-list">
+        {list.length === 0 && <Panel><Empty title="No setups to follow">New organizations and stalled setups show here.</Empty></Panel>}
         {list.map((o) => {
           const s = SETUP[o.id]; const csm = assigned[o.id] ?? s.csm
           return (
@@ -482,12 +606,12 @@ function Onboarding({ orgs, onOpen }) {
                 </div>
                 {s.stuck && <div className="small adm-orgs-stuck"><ShieldAlert size={14} />{s.stuck}</div>}
                 <div className="row wrap">
-                  <Menu width={220} trigger={<Button size="sm">{csm ? <>Success manager: {csm}</> : 'Assign success manager'}</Button>}>
-                    {['Lina Haque', 'Tom Becker', 'Nadia Karim'].map((n) => <MenuItem key={n} onClick={() => { setAssigned((a) => ({ ...a, [o.id]: n })); toast(`${n} is now the success manager for ${o.name}`) }}>{n}</MenuItem>)}
+                  <Menu width={220} trigger={<Button size="sm">{csm ? <>Change success manager ({csm})</> : 'Assign success manager'}</Button>}>
+                    {['Lina Haque', 'Tom Becker', 'Nadia Karim'].map((n) => <MenuItem key={n} onClick={() => { const prev = assigned[o.id]; setAssigned((a) => ({ ...a, [o.id]: n })); toastUndo(`${n} is now the success manager for ${o.name}`, () => setAssigned((a) => ({ ...a, [o.id]: prev }))) }}>{n}</MenuItem>)}
                   </Menu>
                   <Button size="sm" icon={Send} onClick={() => toast(`Setup reminder emailed to ${o.owner}`)}>Send setup reminder</Button>
                   <Button size="sm" icon={Phone} onClick={() => toast(`Onboarding call invite sent to ${o.owner}`)}>Offer onboarding call</Button>
-                  <Button size="sm" variant="ghost" icon={Mail} onClick={() => onOpen(o.id)}>Open organization</Button>
+                  <Button size="sm" variant="ghost" icon={Building2} onClick={() => onOpen(o.id)}>Open organization</Button>
                 </div>
               </div>
             </Panel>
@@ -505,10 +629,13 @@ export default function Page({ page }) {
   const actions = useActions()
   const openId = params.get('org')
   const org = openId && orgs.find((o) => o.id === openId)
+  const tab = params.get('tab') ?? 'overview'
+  const setTab = (t) => setParams(t === 'overview' ? { org: openId } : { org: openId, tab: t })
   const onOpen = (id) => setParams({ org: id })
   const onBack = () => setParams({})
   let body
-  if (org) body = <OrgDetail key={org.id} org={org} onBack={onBack} actions={actions} />
+  if (openId && !org) body = <Empty title="Organization not found">There is no organization with the ID {openId}.<div><Button size="sm" onClick={onBack}>Back to list</Button></div></Empty>
+  else if (org) body = <OrgDetail key={org.id} org={org} onBack={onBack} actions={actions} tab={tab} setTab={setTab} />
   else if (page === 'impersonation') body = <ImpLog orgs={orgs} />
   else if (page === 'onboarding') body = <Onboarding orgs={orgs} onOpen={onOpen} />
   else body = <OrgList kind={LISTS[page] ? page : 'all'} onOpen={onOpen} actions={actions} />

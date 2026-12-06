@@ -1,26 +1,30 @@
 // Task detail panel (side drawer), opened from My work and My calendar. Shows the TASK: title, status, due,
 // priority, assignee, calendar block, the linked record, notes and activity.
-// Usage: <TaskPanel id={taskId} onClose={...} show={toastShow} /> — show(text, action) is the page's toast.
+// Usage: <TaskPanel id={taskId} onClose={...} />. You can change everything on your own tasks and on tasks you
+// created; a task someone else gave to another person is read-only here.
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowUpRight, CalendarPlus, CalendarClock, Download, Trash2, Check, X, Users as UsersIcon } from 'lucide-react'
-import { Drawer, Button, Checkbox, Avatar, Textarea, Field, cx } from '../../components/ui'
-import { useTasks, setTaskDone, updateTask, removeTask, restoreTask, isTeam, teamOf, assigneeLabel, TODAY_KEY } from '../../data/tasks'
-import { useBlocks, setBlocks, addBlock } from './calData'
+import { ArrowUpRight, CalendarPlus, CalendarClock, Download, Trash2, Check, X, Hand, Users as UsersIcon } from 'lucide-react'
+import { Drawer, Button, Checkbox, Avatar, Textarea, Field, Input, cx } from '../../components/ui'
+import { toast, toastUndo } from '../settings/toast'
+import { useTasks, setTaskDone, updateTask, removeTask, restoreTask, claimTask, unclaimTask, isTeam, teamOf, teamNames, myTeam, assigneeLabel, TODAY_KEY } from '../../data/tasks'
+import { useBlocks, setBlocks, addBlock, useSync } from './calData'
 import { TYPES } from './data'
-import { TYPE_ICON } from './TaskForm'
+import { TYPE_ICON, LinkPicker, ReminderSelect, remindNeedsTime, dueParts, dueFromDate, REPEATS } from './TaskForm'
+import { completeTask, repeats } from './taskLogic'
 import { SlotFields, slotStart, slotLabel } from './slot'
 import { buildIcs, blockEvent, downloadIcs } from './ics'
 import { ceil15, dur } from './dates'
-import { ME } from '../../data/mock'
+import { ME, TEAM } from '../../data/mock'
 
 const SW = 1.8
 const PRIORITIES = ['Urgent', 'High', 'Normal', 'Low']
+const REMIND_OPTIONS = ['At the due time', '15 minutes before', '1 hour before', '1 day before']
 
 /** What the linked record is, from where it opens. */
 const RECORD = [
   ['/tickets', 'request'], ['/projects', 'card'], ['/crm/deals', 'deal'], ['/crm/contacts', 'contact'], ['/crm/companies', 'company'],
-  ['/inbox', 'conversation'], ['/team', 'Team & Shifts'], ['/calendar', 'meeting'], ['/kb', 'knowledge base'],
+  ['/inbox', 'conversation'], ['/team/onboarding', 'onboarding'], ['/team', 'Team and shifts'], ['/calendar/recordings', 'meeting notes'], ['/calendar', 'meeting'], ['/kb', 'help center'],
 ]
 export const openLabel = (href = '') => `Open ${RECORD.find(([p]) => href.startsWith(p))?.[1] ?? 'record'}`
 
@@ -43,7 +47,8 @@ function activity(t) {
   return items
 }
 
-export default function TaskPanel({ id, onClose, show }) {
+export default function TaskPanel({ id, onClose }) {
+  const show = (text, action) => (action ? toastUndo(text, action.onClick) : toast(text))
   const tasks = useTasks()
   const blocks = useBlocks()
   const navigate = useNavigate()
@@ -53,6 +58,8 @@ export default function TaskPanel({ id, onClose, show }) {
   const [note, setNote] = useState('')
   const [saved, setSaved] = useState(false)
   const [slot, setSlot] = useState(null) // { date, start, len } while "Add to my calendar" is open
+  const sync = useSync()
+  const synced = [sync.google && 'Google Calendar', sync.outlook && 'Outlook'].filter(Boolean).join(' and ')
 
   // Reset the editable fields when a different task opens.
   useEffect(() => {
@@ -62,6 +69,22 @@ export default function TaskPanel({ id, onClose, show }) {
 
   if (!t) return <Drawer open={false} />
   const mine = t.assignee === ME.name
+  // Your own tasks and tasks you created or assigned are yours to change; anything else is read-only.
+  const canEdit = mine || t.createdBy === ME.name || t.assignedBy === ME.name
+  const claimable = !canEdit && isTeam(t.assignee) && t.mode === 'claim' && teamOf(t.assignee) === myTeam()
+  const due = dueParts(t)
+  const setDue = (date, time) => {
+    if (!date) return
+    const d = dueFromDate(date, time)
+    updateTask(t.id, { dueDate: date, dueTime: time || undefined, bucket: d.bucket, due: d.due, ...(!time && remindNeedsTime(t.remind) ? { remind: null } : {}) })
+  }
+  const setAssignee = (to) => {
+    const before = { assignee: t.assignee, mode: t.mode, assignedBy: t.assignedBy }
+    updateTask(t.id, { assignee: to, mode: isTeam(to) ? 'claim' : undefined, assignedBy: ME.name })
+    if (to !== ME.name) toastUndo(isTeam(to) ? `Sent to the ${teamOf(to)} team · the first to claim it gets it` : `Assigned to ${to}`, () => updateTask(t.id, before))
+  }
+  const claim = () => { claimTask(t.id); toastUndo(`Claimed from the ${teamOf(t.assignee)} team · it's yours now`, () => unclaimTask(t.id)) }
+  const link = t.href ? { type: t.type, label: t.linkLabel ?? t.source.split(' · ')[0], source: t.linkLabel ? t.source : (t.source.split(' · ').slice(1).join(' · ') || TYPES[t.type]?.label) } : null
   const Icon = TYPE_ICON[t.type] ?? TYPE_ICON.task
   const linked = !!t.href
   const [recLabel, ...recRest] = t.source.split(' · ')
@@ -76,79 +99,115 @@ export default function TaskPanel({ id, onClose, show }) {
     updateTask(t.id, { note }); setSaved(true)
   }
   const toggleDone = (done) => {
-    setTaskDone(t.id, done)
-    if (done) show?.('Moved to Done', { label: 'Undo', onClick: () => setTaskDone(t.id, false) })
+    if (done) completeTask(t)
+    else setTaskDone(t.id, false)
   }
   const del = () => {
     const removed = removeTask(t.id)
     const gone = blocks.filter((b) => b.task === t.id)
     setBlocks((bs) => bs.filter((b) => b.task !== t.id))
     onClose()
-    show?.('Task deleted', { label: 'Undo', onClick: () => { restoreTask(removed.task, removed.index); setBlocks((bs) => [...bs, ...gone]) } })
+    show('Task deleted', { label: 'Undo', onClick: () => { restoreTask(removed.task, removed.index); setBlocks((bs) => [...bs, ...gone]) } })
   }
   const removeBlock = () => {
     const b = block
     setBlocks((bs) => bs.filter((x) => x.uid !== b.uid))
-    show?.('Removed from your calendar', { label: 'Undo', onClick: () => setBlocks((bs) => [...bs, b]) })
+    show('Removed from your calendar', { label: 'Undo', onClick: () => setBlocks((bs) => [...bs, b]) })
   }
   const openSlot = () => setSlot({ date: TODAY_KEY, start: '', len: Math.min(90, ceil15(t.est ?? 30)) })
   const addToCal = () => {
     const start = slotStart(slot)
     addBlock({ task: t.id, date: slot.date, start, len: slot.len })
     setSlot(null)
-    show?.(`Added to your calendar · ${slotLabel(slot.date, start, slot.len)}`)
+    show(`Added to your calendar · ${slotLabel(slot.date, start, slot.len)}`)
   }
   const ics = () => {
     downloadIcs(`ezydesk-task-${t.id}-${block.date}.ics`, buildIcs([blockEvent(block, t)], t.title))
-    show?.('Downloaded .ics for this block')
+    show('Downloaded .ics for this block')
   }
 
   return (
     <Drawer open onClose={() => { saveNote(); onClose() }} title="Task"
-      footer={<>
+      footer={canEdit ? <>
         <Button variant="ghost" icon={Trash2} className="home-tp-delete" onClick={del}>Delete</Button>
         <span className="grow" />
         {t.done
           ? <Button icon={X} onClick={() => setTaskDone(t.id, false)}>Mark not done</Button>
           : <Button variant="primary" icon={Check} onClick={() => toggleDone(true)}>Mark done</Button>}
-      </>}>
+      </> : claimable ? <>
+        <span className="grow" />
+        <Button variant="primary" icon={Hand} onClick={claim}>Claim task</Button>
+      </> : <span className="small muted">Only {assigneeLabel(t.assignee)} or {t.assignedBy ?? 'the creator'} can complete or delete this task.</span>}>
       <div className="home-tp">
         <div className="home-tp-head">
-          <Checkbox key={`${t.id}-${t.done}`} checked={t.done} label={t.done ? 'Mark not done' : 'Mark done'} onChange={toggleDone} />
-          <textarea className={cx('home-tp-title', t.done && 'done')} rows={1} value={title} aria-label="Task title"
+          {canEdit && <Checkbox key={`${t.id}-${t.done}`} checked={t.done} label={t.done ? 'Mark not done' : 'Mark done'} onChange={toggleDone} />}
+          <textarea className={cx('home-tp-title', t.done && 'done')} rows={1} value={title} aria-label="Task title" readOnly={!canEdit}
             onChange={(e) => setTitle(e.target.value.replace(/\n/g, ''))} onBlur={saveTitle}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { e.stopPropagation(); setTitle(t.title) } }} />
         </div>
 
         <dl className="home-dl home-tp-dl">
           <dt>Due</dt>
-          <dd className={cx('ez-mono', !t.done && (t.bucket === 'overdue' || t.flag === 'bad') && 'home-red')}>{t.due}{t.est ? <span className="muted"> · about {dur(t.est)}</span> : null}</dd>
-          {t.remind && <><dt>Reminder</dt><dd>{t.remind}</dd></>}
+          <dd className={cx(!t.done && (t.bucket === 'overdue' || t.flag === 'bad') && 'home-red')}>
+            {canEdit ? (
+              <span className="home-tp-due">
+                <Input type="date" aria-label="Due date" value={due.date} onChange={(e) => setDue(e.target.value, due.time)} />
+                <Input type="time" aria-label="Due time" value={due.time} onChange={(e) => setDue(due.date || TODAY_KEY, e.target.value)} />
+              </span>
+            ) : <span className="ez-mono">{t.due}</span>}
+            <span className="muted xs">{canEdit && <span className="ez-mono">{t.due}</span>}{t.est ? `${canEdit ? ' · ' : ''}about ${dur(t.est)}` : ''}</span>
+          </dd>
+          <dt>Reminder</dt>
+          <dd>
+            {canEdit
+              ? <ReminderSelect className="home-tp-select" value={t.remind && REMIND_OPTIONS.includes(t.remind) ? t.remind : 'No reminder'} hasTime={!!due.time}
+                  onChange={(e) => updateTask(t.id, { remind: e.target.value === 'No reminder' ? null : e.target.value })} />
+              : <span>{t.remind ?? 'No reminder'}</span>}
+            {canEdit && t.remind && !REMIND_OPTIONS.includes(t.remind) && <span className="muted xs">{t.remind}</span>}
+          </dd>
+          <dt>Repeat</dt>
+          <dd>
+            {canEdit ? (
+              <select className="vela-input ez-kit-control ez-kit-select select home-tp-select" aria-label="Repeat" value={t.repeat ?? REPEATS[0]}
+                onChange={(e) => updateTask(t.id, { repeat: e.target.value === REPEATS[0] ? undefined : e.target.value })}>
+                {REPEATS.map((r) => <option key={r}>{r}</option>)}
+              </select>
+            ) : <span>{t.repeat ?? REPEATS[0]}</span>}
+            {repeats(t) && !t.done && <span className="muted xs">Next one is added when this is done</span>}
+          </dd>
           <dt>Priority</dt>
           <dd>
-            <select className="vela-input ez-kit-control ez-kit-select select home-tp-select" aria-label="Priority" value={t.priority ?? 'Normal'}
-              onChange={(e) => updateTask(t.id, { priority: e.target.value })}>
-              {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
-            </select>
+            {canEdit ? (
+              <select className="vela-input ez-kit-control ez-kit-select select home-tp-select" aria-label="Priority" value={t.priority ?? 'Normal'}
+                onChange={(e) => updateTask(t.id, { priority: e.target.value })}>
+                {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
+              </select>
+            ) : <span>{t.priority ?? 'Normal'}</span>}
           </dd>
           <dt>Assignee</dt>
           <dd>
             {isTeam(t.assignee)
               ? <span className="vela-avatar vela-avatar--xs ez-tint-gray" aria-hidden="true"><UsersIcon size={14} strokeWidth={SW} /></span>
               : <Avatar name={t.assignee} size={24} />}
-            <span>{mine ? 'You' : assigneeLabel(t.assignee)}{isTeam(t.assignee) && t.mode === 'claim' ? ' · first to claim' : ''}</span>
+            {canEdit ? (
+              <select className="vela-input ez-kit-control ez-kit-select select home-tp-select" aria-label="Assignee" value={t.assignee} onChange={(e) => setAssignee(e.target.value)}>
+                <option value={ME.name}>Me</option>
+                <optgroup label="People">{TEAM.filter((p) => p.name !== ME.name).map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}</optgroup>
+                <optgroup label="Teams (first to claim)">{teamNames().map((n) => <option key={n} value={`team:${n}`}>{n} team</option>)}</optgroup>
+              </select>
+            ) : <span>{assigneeLabel(t.assignee)}{isTeam(t.assignee) && t.mode === 'claim' ? ' · first to claim' : ''}</span>}
             {t.assignedBy && t.assignedBy !== t.assignee && <span className="muted xs">Assigned by {you(t.assignedBy)}</span>}
           </dd>
           <dt>Calendar</dt>
           <dd className="home-tp-cal">
             {block ? (<>
               <CalendarClock size={14} strokeWidth={SW} aria-hidden="true" />
-              <span>On your calendar <span className="ez-mono">{slotLabel(block.date, block.start, block.len)}</span></span>
+              <span>On your calendar <span className="ez-mono">{slotLabel(block.date, block.start, block.len)}</span>{synced && <span className="muted xs"> · also in {synced}</span>}</span>
               <span className="home-tp-cal-actions">
                 <Button size="sm" variant="ghost" icon={Download} onClick={ics}>Download .ics</Button>
                 <Button size="sm" variant="ghost" onClick={removeBlock}>Remove</Button>
               </span>
-            </>) : !mine ? <span className="muted">Only for your own tasks</span>
+            </>) : !mine ? <span className="muted">Only for tasks assigned to you</span>
               : t.done ? <span className="muted">Not on your calendar</span>
               : !slot ? <Button size="sm" icon={CalendarPlus} onClick={openSlot}>Add to my calendar</Button>
               : null}
@@ -166,21 +225,28 @@ export default function TaskPanel({ id, onClose, show }) {
 
         <section className="home-tp-sec">
           <h3 className="ez-overline">Linked to</h3>
-          {linked ? (
-            <div className="home-linked home-tp-linked">
-              <span className="ez-row__icon" title={TYPES[t.type]?.label}><Icon strokeWidth={SW} aria-hidden="true" /></span>
-              <div className="ez-row__body">
-                <div className="ez-row-title">{t.linkLabel ?? recLabel}</div>
-                <div className="ez-meta">{t.linkLabel ? t.source : (recRest.join(' · ') || TYPES[t.type]?.label)}</div>
-              </div>
+          {canEdit ? (
+            <LinkPicker link={link}
+              onPick={(m) => updateTask(t.id, { href: m.href, linkLabel: m.label, source: m.source, type: m.type })}
+              onClear={() => updateTask(t.id, { href: undefined, linkLabel: undefined, source: 'Manual task', type: 'task' })} />
+          ) : !linked && <p className="small muted home-tp-none">Not linked to a record · {t.source}</p>}
+          {linked && (
+            <div className={cx('home-tp-open', !canEdit && 'home-linked home-tp-linked')}>
+              {!canEdit && <>
+                <span className="ez-row__icon" title={TYPES[t.type]?.label}><Icon strokeWidth={SW} aria-hidden="true" /></span>
+                <div className="ez-row__body">
+                  <div className="ez-row-title">{t.linkLabel ?? recLabel}</div>
+                  <div className="ez-meta">{t.linkLabel ? t.source : (recRest.join(' · ') || TYPES[t.type]?.label)}</div>
+                </div>
+              </>}
               <Button size="sm" icon={ArrowUpRight} onClick={() => { saveNote(); onClose(); navigate(t.href) }}>{openLabel(t.href)}</Button>
             </div>
-          ) : <p className="small muted home-tp-none">Not linked to a record · {t.source}</p>}
+          )}
         </section>
 
         <section className="home-tp-sec">
           <Field label="Notes" hint={saved ? 'Saved' : 'Saved when you click away.'}>
-            <Textarea rows={5} value={note} aria-label="Notes" placeholder="Add details, links or next steps"
+            <Textarea rows={5} value={note} aria-label="Notes" placeholder="Add details, links or next steps" readOnly={!canEdit}
               onChange={(e) => { setNote(e.target.value); setSaved(false) }} onBlur={saveNote} />
           </Field>
         </section>

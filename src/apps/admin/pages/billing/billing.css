@@ -1,0 +1,29 @@
+/* Super admin · billing */
+.adm-bill-credits { gap: var(--space-3); }
+.adm-bill-kv { display: grid; grid-template-columns: 150px 1fr; gap: var(--space-1-5) var(--space-3); margin: 0; font-size: var(--text-sm); }
+.adm-bill-kv dt { color: var(--text-muted); }
+.adm-bill-kv dd { margin: 0; min-width: 0; color: var(--text-body); }
+.adm-bill-note { display: flex; gap: var(--space-2); align-items: flex-start; font-size: var(--text-sm); color: var(--text-body); padding: var(--space-2-5) var(--space-3); border-radius: var(--radius-md); background: var(--surface-hover); }
+.adm-bill-note svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--text-muted); }
+.adm-bill-label { margin-bottom: var(--space-1-5); color: var(--text-muted); }
+.adm-bill-grants { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1-5); font-size: var(--text-sm); }
+.adm-bill-grants li { display: flex; gap: var(--space-2); align-items: baseline; }
+.adm-bill-grants li > .ez-mono { min-width: 56px; color: var(--text-strong); }
+.adm-bill-toolbar { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; padding: var(--space-2-5) var(--space-4); border-bottom: 1px solid var(--border-subtle); }
+.adm-bill-toolbar .input-icon { width: 260px; max-width: 100%; }
+.adm-bill-foot { padding: var(--space-2-5) var(--space-4); border-top: 1px solid var(--border-subtle); }
+.adm-bill-cases { display: flex; flex-direction: column; gap: var(--space-4); }
+.adm-bill-case { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.adm-bill-case-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.adm-bill-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-1-5) var(--space-4); font-size: var(--text-sm); }
+.adm-bill-steps li { display: flex; gap: var(--space-2); align-items: baseline; min-width: 0; }
+.adm-bill-steps li .ez-mono { flex: none; width: 92px; color: var(--text-muted); }
+.adm-bill-steps .bad { color: var(--color-danger); }
+.adm-bill-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: var(--space-4); align-items: start; }
+.adm-bill-lines { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.adm-bill-lines td { padding: var(--space-2) 0; border-bottom: 1px solid var(--border-subtle); }
+.adm-bill-lines td:last-child { text-align: right; font-family: var(--font-mono); }
+.adm-bill-lines tr.total td { font-weight: var(--weight-semibold); border-bottom: 0; }
+@media (max-width: 1000px) { .adm-bill-grid { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .adm-bill-kv { grid-template-columns: 1fr; } }
+.adm-bill-toolbar .select, .adm-bill-toolbar .vela-input.ez-kit-select { width: auto; }

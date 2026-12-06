@@ -42,5 +42,52 @@
 .ai-qitem:hover { background: var(--surface-hover); }
 .ai-qitem.on { background: var(--color-primary-subtle); }
 .ai-context { background: var(--surface-sunken); padding: var(--space-2) var(--space-2-5); border-radius: var(--radius-md); color: var(--text-muted); }
-.ai-bubble { background: var(--surface-card); border: 1px solid var(--border-subtle); color: var(--text-strong); padding: var(--space-2) var(--space-3); border-radius: 14px; border-bottom-left-radius: 4px; max-width: 520px; min-width: 0; }
+.ai-bubble { background: var(--surface-card); border: 1px solid var(--border-subtle); color: var(--text-strong); padding: var(--space-2) var(--space-3); border-radius: var(--radius-lg); border-bottom-left-radius: var(--radius-xs); max-width: 520px; min-width: 0; }
 .ai-strike { text-decoration: line-through; }
+
+/* Round 2: credits, connections, approvals, agents */
+.ai-tight { gap: var(--space-1); }
+.ai-source { display: inline-flex; align-items: center; gap: var(--space-1-5); flex-wrap: wrap; }
+.ai-source svg { color: var(--text-subtle); flex: none; }
+.ai-link { color: var(--color-primary); }
+.ai-link:hover { text-decoration: underline; }
+.ai-usage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(80px, 1.2fr) 56px; align-items: center; gap: var(--space-3); }
+.ai-num { text-align: right; }
+.ai-cap { width: 120px; }
+.ai-packs { border: 0; padding: 0; margin: 0; min-width: 0; }
+.ai-pack, .ai-paycard { display: flex; align-items: center; gap: var(--space-2-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: var(--space-2-5) var(--space-3); width: 100%; }
+.ai-paycard { align-items: flex-start; }
+.ai-paycard.on, .ai-pack:has(input:checked) { border-color: var(--color-primary); background: var(--color-primary-subtle); }
+.ai-keyrow { display: flex; align-items: center; gap: var(--space-2-5); }
+.ai-section { margin-top: var(--space-6); }
+.ai-section__head { margin-bottom: var(--space-3); max-width: 720px; }
+.ai-section__head p { margin-top: var(--space-1); }
+.ai-rowacts { gap: var(--space-1-5); justify-content: flex-end; flex-wrap: wrap; }
+.ai-perm { width: 150px; height: var(--control-sm); font-size: var(--text-xs); flex: none; }
+.ai-why { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.ai-why__head { display: flex; align-items: center; gap: var(--space-1-5); width: 100%; padding: var(--space-2) var(--space-2-5); font-size: var(--text-sm); color: var(--text-strong); font-weight: var(--weight-medium); text-align: left; min-height: 32px; }
+.ai-why__head:hover { background: var(--surface-hover); }
+.ai-why__body { padding: 0 var(--space-2-5) var(--space-2-5); }
+.ai-change { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-subtle); }
+.ai-change:last-child { border-bottom: 0; }
+.ai-change__diff { gap: var(--space-1-5); margin-top: 2px; }
+.ai-chiplink { display: inline-flex; border-radius: var(--radius-pill); }
+.ai-chiplink:hover .vela-badge, .ai-chiplink:hover > * { filter: brightness(0.97); }
+.ai-rowbtn { width: 100%; text-align: left; }
+.ai-rowbtn:hover { background: var(--surface-hover); }
+.ai-qa { align-items: flex-start; }
+.ai-qa .ai-sources { margin-top: var(--space-1-5); }
+@media (max-width: 640px) {
+  .ai-qa { flex-wrap: wrap; }
+  .ai-usage { grid-template-columns: minmax(0, 1fr) 56px; }
+  .ai-usage .vela-progress { display: none; }
+  .ai-perm { width: 130px; }
+}
+.ai-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.ai-statcell { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); border-left: 1px solid var(--border-subtle); min-width: 0; }
+.ai-statcell:first-child { border-left: 0; }
+@media (max-width: 560px) { .ai-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ai-statcell:nth-child(3) { border-left: 0; } .ai-statcell:nth-child(n+3) { border-top: 1px solid var(--border-subtle); } }
+.ai-paycard > .stack, .ai-pack > .grow { flex: 1; min-width: 0; }
+.ai-paycard .ez-meta { white-space: normal; overflow-wrap: anywhere; }
+.ai-wrap { white-space: normal; overflow: visible; }
+.ai-grid > * { min-width: 0; }

@@ -1,12 +1,24 @@
-.adm-config-banner { padding: var(--space-2-5) var(--space-4); border-radius: var(--radius-lg); background: var(--color-warning-subtle); color: var(--c-warning-700); font-size: var(--text-sm); margin-bottom: var(--space-4); }
+.adm-config-alert { margin-bottom: var(--space-4); }
+.adm-config-pad { padding: var(--space-4); }
+.adm-config-msg { min-height: 60px; }
+.adm-config-changes { margin: var(--space-2) 0 0; padding-left: var(--space-5); display: grid; gap: var(--space-1-5); }
+.adm-config-top { align-items: start; }
+.adm-config-lang { margin-top: var(--space-1); }
+.adm-config-bar { width: 120px; }
+.adm-config-foot-note { padding: var(--space-2-5) var(--space-4); margin: 0; white-space: normal; }
+.adm-config-help { margin: 0 0 var(--space-2-5); white-space: normal; }
+.adm-config-add { margin-top: var(--space-2-5); }
+.adm-config-taginput { width: 180px; }
+.adm-config-test { margin-top: var(--space-3); }
 .adm-config-split { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--space-4); align-items: start; }
 .adm-config-split > .panel:last-child { position: sticky; top: 0; }
-.adm-config-color { width: 32px; height: 32px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: var(--space-0-5); background: var(--surface-card); cursor: pointer; }
+.adm-config-swatch { width: 32px; height: 32px; border-radius: var(--radius-md); background: var(--color-primary); border: 1px solid var(--border-subtle); flex: none; }
 .adm-config-mail { border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: var(--space-5); background: var(--surface-sunken); font-size: var(--text-sm); }
 .adm-config-mail-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2-5); }
-.adm-config-mark { width: 24px; height: 24px; border-radius: var(--radius-sm); color: var(--color-on-primary); display: grid; place-items: center; font-weight: var(--weight-bold); font-size: var(--text-xs); }
+.adm-config-mark { background: var(--color-primary); width: 24px; height: 24px; border-radius: var(--radius-sm); color: var(--color-on-primary); display: grid; place-items: center; font-weight: var(--weight-bold); font-size: var(--text-xs); }
 .adm-config-mail h4 { font-size: var(--text-md); margin: var(--space-4) 0 var(--space-1-5); }
-.adm-config-btn { display: inline-block; margin: var(--space-3) 0 var(--space-4); padding: var(--space-2) var(--space-4); border-radius: var(--radius-md); color: var(--color-on-primary); font-weight: var(--weight-medium); }
+.adm-config-btn { background: var(--color-primary); display: inline-block; margin: var(--space-3) 0 var(--space-4); padding: var(--space-2) var(--space-4); border-radius: var(--radius-md); color: var(--color-on-primary); font-weight: var(--weight-medium); }
+.adm-config-foot a { color: var(--color-primary); }
 .adm-config-foot { border-top: 1px solid var(--border-subtle); padding-top: var(--space-2-5); font-size: var(--text-2xs); color: var(--text-muted); line-height: 1.6; }
 .adm-config-region { display: flex; gap: var(--space-2-5); align-items: flex-start; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-subtle); cursor: pointer; font-size: var(--text-sm); }
 .adm-config-region b { display: block; font-weight: var(--weight-medium); }

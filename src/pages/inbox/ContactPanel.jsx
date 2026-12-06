@@ -2,8 +2,12 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown, Plus, Pencil, Ticket, SquareKanban, CalendarDays, Sparkles, BadgeCheck, TriangleAlert, ExternalLink, BookOpen, GripVertical, Link2, X } from 'lucide-react'
 import { Avatar, Button, Menu, MenuItem, MenuLabel, MenuSep, Tabs, Input, cx } from '../../components/ui'
-import { PRODUCTS, IDENTITY_TAGS, TEAM } from '../../data/mock'
-import { KB_ARTICLES, KB_BY_PRODUCT } from './data'
+import { PRODUCTS, TEAM } from '../../data/mock'
+import { identityTagsStore, tagById } from '../../data/workspace'
+import { crmFacts, markPaid, saveCrmFields } from './crmFacts'
+import { contactHref } from '../../data/crm'
+import { useArticles, inboxArticles } from '../../data/articles'
+import { getRequests } from '../tickets/store'
 import { productById, ProductTag, TagChip } from './bits'
 import { OrdersTab, ProductUsage, ChannelsUsed, hasStore, saasFor } from './ContactExtras'
 import { requestHref, cardLink } from './links'
@@ -12,7 +16,6 @@ import { usePanelPrefs, CustomizeMenu, ConvTags, ContactNotes, StripeSection, Hu
 import { ConfirmModal } from './headerParts'
 import { useStore } from '../settings/toast'
 import { appsStore } from '../integrations/store'
-import { REQUESTS } from '../tickets/data'
 import { CARDS } from '../projects/data'
 
 const ME = 'Rafi Hasan'
@@ -55,7 +58,7 @@ const Facts = ({ rows }) => (
 export default function ContactPanel({ t, update, addEvent, onOpenThread, onInsert }) {
   const [tab, setTab] = useState('details')
   const [editing, setEditing] = useState(false)
-  const [form, setForm] = useState({ company: t.contact.company ?? '', owner: t.contact.crm?.owner ?? 'Sara Ali' })
+  const [form, setForm] = useState({ company: t.contact.company ?? '', owner: crmFacts(t.contact, t.product).crm?.owner ?? 'Sara Ali' })
   const [email, setEmail] = useState('')
   const [who, setWho] = useState(null) // editing name, email and phone: { name, email, phone }
   const [confirmPaid, setConfirmPaid] = useState(false)
@@ -64,13 +67,16 @@ export default function ContactPanel({ t, update, addEvent, onOpenThread, onInse
   const [apps] = useStore(appsStore)
   const connected = (id) => !!apps.find((a) => a.id === id)?.connected
   const c = t.contact
+  const { crm, rec } = crmFacts(c, t.product) // CRM values win when the person is a CRM contact
+  const articles = useArticles()
+  const suggested = inboxArticles(articles).filter((a) => a.product === t.product).slice(0, 2)
 
   const setContact = (fn, ev) => update(t.id, (x) => ({ ...x, contact: fn(x.contact), messages: ev ? [...x.messages, ev] : x.messages }))
 
   const addTag = (pid, tag) => setContact((k) => ({ ...k, tags: { ...k.tags, [pid]: [...(k.tags[pid] || []), tag] } }),
-    sys('tag', `Tag "${IDENTITY_TAGS.find((x) => x.id === tag).label}" added for ${productById(pid).name} · synced to CRM`))
+    sys('tag', `Tag "${tagById(tag)?.label}" added for ${productById(pid).name} · synced to CRM`))
   const removeTag = (pid, tag) => setContact((k) => ({ ...k, tags: { ...k.tags, [pid]: k.tags[pid].filter((x) => x !== tag) } }),
-    sys('tag', `Tag "${IDENTITY_TAGS.find((x) => x.id === tag).label}" removed for ${productById(pid).name} · synced to CRM`))
+    sys('tag', `Tag "${tagById(tag)?.label}" removed for ${productById(pid).name} · synced to CRM`))
 
   const mergeDup = () => update(t.id, (x) => ({
     ...x,
@@ -86,11 +92,11 @@ export default function ContactPanel({ t, update, addEvent, onOpenThread, onInse
   }))
   const notSame = () => setContact((k) => ({ ...k, dup: null }), sys('merge', `Marked as not the same person as ${c.dup.who}`))
 
-  const convert = () => setContact((k) => ({
+  const convert = () => { markPaid(rec, t.product); setContact((k) => ({
     ...k,
     tags: { ...k.tags, [t.product]: (k.tags[t.product] || []).map((x) => (x === 'trial' ? 'client' : x)) },
-    crm: { ...k.crm, plan: k.crm.plan.replace(' (trial)', ''), trialLeft: null, deal: 'Won · today' },
-  }), sys('check', `Converted to paid by ${ME} · tag changed to Client · CRM deal marked won`))
+    crm: k.crm ? { ...k.crm, plan: k.crm.plan.replace(' (trial)', ''), trialLeft: null, deal: 'Won · today' } : k.crm,
+  }), sys('check', `Converted to paid by ${ME} · tag changed to Client in the CRM`)) }
 
   const saveEmail = () => {
     if (!email.includes('@')) return
@@ -103,6 +109,7 @@ export default function ContactPanel({ t, update, addEvent, onOpenThread, onInse
   }
 
   const saveFields = () => {
+    saveCrmFields(rec, { owner: form.owner, ...(form.company ? { company: form.company } : {}) })
     setContact((k) => ({ ...k, company: form.company || null, crm: k.crm ? { ...k.crm, owner: form.owner } : k.crm }), sys('user', `CRM fields updated by ${ME}`))
     setEditing(false)
   }
@@ -124,7 +131,7 @@ export default function ContactPanel({ t, update, addEvent, onOpenThread, onInse
   // Linked: link an existing request or card, and unlink.
   const linkedIds = [...c.linked.requests, ...c.linked.cards].map((r) => String(r.id))
   const linkable = {
-    requests: REQUESTS.filter((r) => !linkedIds.includes(`#${r.id}`)).slice(0, 4),
+    requests: getRequests().filter((r) => !linkedIds.includes(`#${r.id}`)).slice(0, 4),
     cards: CARDS.filter((k) => !linkedIds.includes(k.id)).slice(0, 4),
   }
   const link = (kind, item, label) => setContact((k) => ({ ...k, linked: { ...k.linked, [kind]: [...k.linked[kind], item] } }),
@@ -152,7 +159,7 @@ export default function ContactPanel({ t, update, addEvent, onOpenThread, onInse
                     {c.tags[pid].map((tg) => <TagChip key={tg} id={tg} onRemove={() => removeTag(pid, tg)} />)}
                     <Menu width={200} trigger={<button type="button" className="inbox-addtag" aria-label={`Add tag for ${productById(pid).name}`}><Plus size={12} strokeWidth={SW} aria-hidden="true" />Tag</button>}>
                       <MenuLabel>{productById(pid).name}</MenuLabel>
-                      {IDENTITY_TAGS.filter((x) => !c.tags[pid].includes(x.id)).map((x) => (
+                      {identityTagsStore.get().filter((x) => x.id !== 'blocked' && !c.tags[pid].includes(x.id)).map((x) => (
                         <MenuItem key={x.id} onClick={() => addTag(pid, x.id)} right={x.custom ? <span className="ez-meta">Custom</span> : null}>{x.label}</MenuItem>
                       ))}
                     </Menu>
@@ -183,26 +190,26 @@ export default function ContactPanel({ t, update, addEvent, onOpenThread, onInse
     ) },
     { id: 'notes', title: 'Contact notes', body: <ContactNotes key={t.contact.email ?? t.name} t={t} /> },
     store && connected('shopify') && { id: 'shopify', title: 'Shopify', flush: true, body: <OrdersTab t={t} addEvent={addEvent} /> },
-    { id: 'crm', title: 'CRM', right: c.crm && (editing
+    { id: 'crm', title: 'CRM', right: crm && (editing
             ? <Button size="sm" variant="ghost" onClick={saveFields}>Save</Button>
             : <Button size="sm" variant="ghost" iconOnly icon={Pencil} aria-label="Edit CRM fields" onClick={() => setEditing(true)} />), body: (
       <>
-            {c.crm ? (
+            {crm ? (
               <>
                 <Facts rows={[
                   ['Company', editing ? <input className="inbox-inline-input" aria-label="Company" value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} /> : (c.company ?? '—')],
-                  ['Plan', c.crm.plan],
-                  c.crm.trialLeft != null && ['Trial ends', <span className="warn">in <span className="ez-mono">{c.crm.trialLeft}</span> days</span>],
+                  ['Plan', crm.plan],
+                  crm.trialLeft != null && ['Trial ends', <span className="warn">in <span className="ez-mono">{crm.trialLeft}</span> days</span>],
                   ['Owner', editing
                     ? <select className="inbox-inline-select" aria-label="Owner" value={form.owner} onChange={(e) => setForm({ ...form, owner: e.target.value })}>{TEAM.map((m) => <option key={m.name}>{m.name}</option>)}</select>
-                    : c.crm.owner],
-                  ['Deal', c.crm.deal],
-                  ['Lead score', <span className="ez-mono">{c.crm.score}</span>],
+                    : crm.owner],
+                  ['Deal', crm.deal],
+                  ['Lead score', <span className="ez-mono">{crm.score ?? '—'}</span>],
                   ['Open requests', <span className="ez-mono">{c.linked.requests.filter((r) => r.status !== 'Resolved').length}</span>],
                 ]} />
                 <div className="row" style={{ gap: 6, marginTop: 12 }}>
-                  {c.crm.trialLeft != null && <Button size="sm" onClick={() => setConfirmPaid(true)}>Convert to paid</Button>}
-                  {c.email && <Link to={`/crm/contacts?q=${encodeURIComponent(c.email)}`} className="vela-btn vela-btn--ghost vela-btn--sm"><ExternalLink strokeWidth={SW} aria-hidden="true" />Open in CRM</Link>}
+                  {crm.trialLeft != null && <Button size="sm" onClick={() => setConfirmPaid(true)}>Convert to paid</Button>}
+                  {c.email && <Link to={contactHref(c.email)} className="vela-btn vela-btn--ghost vela-btn--sm"><ExternalLink strokeWidth={SW} aria-hidden="true" />Open in CRM</Link>}
                 </div>
               </>
             ) : <p className="ez-meta">No CRM contact yet. Add an email to look one up.</p>}
@@ -346,10 +353,10 @@ export default function ContactPanel({ t, update, addEvent, onOpenThread, onInse
           </Section>
           <Section title="Suggested articles">
             <div className="stack sm">
-              {(KB_BY_PRODUCT[t.product] ?? KB_BY_PRODUCT['acme-crm']).items.map((i) => KB_ARTICLES[i]).map((a) => (
+              {suggested.map(({ title: a, slug }) => (
                 <div key={a} className="row between">
                   <span className="row grow" style={{ minWidth: 0 }}><BookOpen size={16} strokeWidth={SW} className="inbox-icon" aria-hidden="true" /><span className="truncate">{a}</span></span>
-                  <Button size="sm" variant="ghost" onClick={() => onInsert?.(`This guide should help: "${a}" help.acme.com/a/${(KB_BY_PRODUCT[t.product] ?? KB_BY_PRODUCT['acme-crm']).slug}`)}>Share</Button>
+                  <Button size="sm" variant="ghost" onClick={() => onInsert?.(`This guide should help: "${a}" help.acme.com/a/${slug}`)}>Share</Button>
                 </div>
               ))}
             </div>

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   Mail, CalendarDays, Ticket, SquareKanban, ScanSearch, Sparkles, UserRound, Moon, Video, CircleCheck,
   Lock, Merge, Eye, Languages, Paperclip, Send, Clock, ChevronDown, Ellipsis, PanelRight, Ban, Bot,
@@ -8,7 +8,7 @@ import {
 } from 'lucide-react'
 import { PaymentModal, PaymentCard, AdChip, newPayId, fmtMoney, gatewayById } from './payments'
 import { Alert, Avatar, Button, Chip, Menu, MenuItem, MenuLabel, MenuSep, Modal, Field, Input, Textarea, Select, Switch, Tag, cx } from '../../components/ui'
-import { PRODUCTS, TEAM, ROUTING_TEAMS } from '../../data/mock'
+import { PRODUCTS, TEAM } from '../../data/mock'
 import { SLASH, BACKLOG_KINDS } from './data'
 import { ChannelIcon, channelById, MAILBOX, MAILBOXES, FORMATTING, waRoute } from './threadChannels'
 import {
@@ -21,13 +21,19 @@ import {
 } from './composerParts'
 import { RichText, formatForChannel, applyFormat } from './richText'
 import { savedRepliesStore } from '../../data/savedReplies'
-import { useStore } from '../settings/toast'
+import { useStore, toast } from '../settings/toast'
 import { translationStore, fakeTranslate } from '../../data/translation'
 import MagicBrowse from './MagicBrowse'
 import { MeetingCard, RatingCard, durLabel } from './meetingParts'
-import { EVENTS } from '../calendar/data'
+import { isAssignable } from '../../designs/d4/status'
+import { SHIFTS_TODAY } from '../team/data'
+import { useAi, aiSourceLine, spendCredits, aiFeatureOn, OUT_OF_CREDITS, ADD_CREDITS_HREF } from '../../data/aiCredits'
+import { addEvent as addCalEvent, bookMeeting, dayFields } from '../../data/calendarStore'
+import { addCard, getBoard, getCard } from '../projects/store'
+import { findContact } from '../../data/crm'
+import { teamsStore } from '../settings/catalog'
 import { productById, ProductTag, firstName } from './bits'
-import { addRequest } from '../tickets/store'
+import { addRequest, patchRequest } from '../tickets/store'
 import { CUSTOMERS } from '../../data/mock'
 import { requestHref, cardLink, threadHref } from './links'
 import { addTask } from '../../data/tasks'
@@ -44,14 +50,26 @@ const CANNED = {
 const REMIND = ['In 1 hour', 'Today 15:00', 'Tomorrow 09:00']
 const STATUS_LABEL = { open: 'Open', pending: 'Pending', snoozed: 'Snoozed', resolved: 'Resolved' }
 const LATER = ['Today 13:00', 'Today 16:00', 'Tomorrow 09:00', 'Mon 23 Nov, 09:00']
-let nextCard = 266
 let nextMid = 1
 let nextBooking = 1
 let nextMeeting = 1
 // Day a message belongs to, for the dividers. Times without a date are today (the demo's 17 Nov).
 const dayOf = (at) => (!at ? null : /^\d+ \w+,/.test(at) && !at.startsWith('17 Nov,') ? at.split(',')[0] : 'Today')
 const dayLabel = (d) => (d === '16 Nov' ? 'Yesterday' : d)
-const BOARD_PREFIX = { 'Web App': 'WEB', 'Mobile App': 'MOB', 'Billing board': 'PAY' }
+const BOARD_ID = { 'Web App': 'web-app', 'Mobile App': 'mobile-app', 'Billing board': 'billing-board' }
+/** A real card on the board (Work › Boards), in the named list when the board has it, else the first list. */
+function newCard(board, column, title, t, requestId) {
+  const id = BOARD_ID[board] ?? 'web-app'
+  const list = getBoard(id)?.lists.find((l) => l.name === column && !l.archived)
+  return addCard(id, list?.id, title, { description: `From the conversation with ${t.name}.`, contact: t.name, ...(requestId ? { ticket: `#${requestId}` } : {}) })
+}
+/** 'Thu 19 Nov · 10:15' → the day and start hour of a calendar event. */
+function slotFields(slot = '') {
+  const [d, time = '10:00'] = slot.split('·').map((x) => x.trim())
+  const [h, m] = time.split(':').map(Number)
+  const date = new Date(`${d.replace(/^\w+\s/, '')} 2026`)
+  return { ...dayFields(Number.isNaN(date.getTime()) ? new Date(2026, 10, 18) : date), start: h + (m || 0) / 60 }
+}
 
 // Turn "Request #1042" / "card WEB-239" in system notes into links to Requests / Projects.
 const linkify = (text) => text.split(/(Request #\d+|request #\d+|[Cc]ard [A-Z]{3}-\d+)/g).map((part, i) => {
@@ -88,6 +106,14 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
   const [taskTitle, setTaskTitle] = useState(null)
   const [origShown, setOrigShown] = useState({})
   const [replies] = useStore(savedRepliesStore)
+  const [aiState] = useAi()
+  const navigate = useNavigate()
+  // Every AI writing action uses one workspace AI credit (or the workspace's own API key).
+  const withAi = (fn) => () => {
+    if (!aiFeatureOn('drafts')) return toast('AI drafts are turned off in AI agents › Connections')
+    if (!spendCredits(1, 'Reply drafts and rewrites')) return toast(OUT_OF_CREDITS, { label: 'Add credits', onClick: () => navigate(ADD_CREDITS_HREF) })
+    fn()
+  }
   const [trSettings] = useStore(translationStore)
   const [translating, setTranslating] = useState({}) // message index → true while "translating"
   const [trReply, setTrReply] = useState(!!t.translateOn) // translate the reply before sending
@@ -225,9 +251,15 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
     const id = `bk${nextBooking++}`
     addEvent(t.id, { k: 'slots', booking: { ...b, id }, by: ME, at: 'Just now' }, { snippet: `Booking link: ${b.type}`, status: reopenIf })
     setDialog(null)
-    setTimeout(() => setBooking(id, (bk) => (bk.state === 'waiting' ? { ...bk, state: 'booked', booked: bk.slots[0] } : null),
+    // The slot the customer picks becomes a real booking and calendar event (Work › Bookings and Calendar).
+    let event = null
+    setTimeout(() => setBooking(id, (bk) => {
+      if (bk.state !== 'waiting') return null
+      event ??= bookMeeting({ who: t.name, email: t.contact.email ?? '', type: bk.type, source: 'Chat · booking link', tag: t.tag ?? 'visitor', dur: (bk.len ?? 30) / 60, ...slotFields(bk.slots[0]) }).event.id
+      return { ...bk, state: 'booked', booked: bk.slots[0], event }
+    },
       (bk) => sys('calendar', `Call booked: ${bk.type} on ${bk.booked} · meeting link sent`, 'customer'),
-      (x, bk) => ({ contact: { ...x.contact, linked: { ...x.contact.linked, meetings: [...x.contact.linked.meetings, { title: bk.type, when: bk.booked }] } } })), 6000)
+      (x, bk) => ({ contact: { ...x.contact, linked: { ...x.contact.linked, meetings: [...x.contact.linked.meetings, { title: bk.type, when: bk.booked, event: bk.event }] } } })), 6000)
   }
   const cancelBooking = (id) => setBooking(id, (bk) => ({ ...bk, state: 'cancelled' }), (bk) => sys('calendar', `${bk.type} ${bk.booked ? 'booking' : 'booking link'} cancelled by ${ME}`, 'customer'))
 
@@ -245,9 +277,8 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
     const [date, time] = value.split('T')
     const [, mo, day] = date.split('-').map(Number)
     const [h, min] = time.split(':').map(Number)
-    const event = `mt-${Date.now()}`
     const when = whenLabel(value)
-    EVENTS.push({ id: event, date: [mo - 1, day], start: h + min / 60, dur: 0.5, title: `Meeting · ${t.name}`, cal: 'me', kind: 'booked', type: 'Support call', where: 'native', with: [t.name], host: ME, contact: t.name })
+    const event = addCalEvent({ ...dayFields(new Date(2026, mo - 1, day)), start: h + min / 60, dur: 0.5, title: `Meeting · ${t.name}`, cal: 'me', kind: 'booked', type: 'Support call', where: 'native', with: [t.name], host: ME, contact: t.name, thread: t.id }).id
     update(t.id, (x) => ({
       ...x, snippet: `Meeting invite: ${when}`,
       messages: [...x.messages, { k: 'meeting', meeting: { id: `mt${nextMeeting++}`, state: 'scheduled', when, event }, by: ME, at: 'Just now' }],
@@ -379,7 +410,16 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); trySend() }
   }
 
-  const assign = (name) => addEvent(t.id, sys('user', name ? `Assigned to ${name} by ${ME}` : 'Assigned by round-robin to Rafi Hasan (on shift)'), { assignee: name ?? ME })
+  // Round robin: the on-shift teammate with the fewest open conversations who can take work now
+  // (Away, In a meeting and Do not disturb are skipped when the status rule says so).
+  const assign = (name) => {
+    if (name) return addEvent(t.id, sys('user', `Assigned to ${name} by ${ME}`), { assignee: name })
+    const onShift = (SHIFTS_TODAY.find((s) => s.state === 'active')?.members ?? []).filter((m) => m.clock).map((m) => m.name)
+    const open = (n) => allThreads.filter((x) => (x.status === 'open' || x.status === 'pending') && x.assignee === n).length
+    const pick = AGENTS.map((m) => m.name).filter((n) => onShift.includes(n) && isAssignable(n)).sort((a, b) => open(a) - open(b))[0]
+    if (!pick) return addEvent(t.id, sys('user', `Round robin found nobody available on shift · left for the team to claim`), { assignee: null })
+    addEvent(t.id, sys('user', `Assigned by round robin to ${pick} (on shift, ${open(pick)} open)`), { assignee: pick })
+  }
   const snooze = (until) => addEvent(t.id, sys('moon', `Snoozed until ${until.replace('Until customer replies', 'the customer replies')}`), { status: 'snoozed', snoozedUntil: until })
   const assignTeam = (team) => addEvent(t.id, sys('user', `Assigned to the ${team} team by ${ME}`), { assignee: null, team })
   const resolve = (survey = true) => addEvent(t.id, sys('check', `Conversation resolved by ${ME}${survey ? ' · CSAT survey sent' : ' · no survey sent'}`, survey ? 'customer' : 'agent'), { status: 'resolved' })
@@ -407,7 +447,7 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
   const who = t.channel === 'chat' ? 'Visitor' : 'Contact'
   const setBlocked = (on) => { addEvent(t.id, sys('ban', `${who} ${on ? 'blocked' : 'unblocked'} by ${ME}`), { blocked: on }); setDialog(null) }
   const createCard = (f) => {
-    const id = `${BOARD_PREFIX[f.board]}-${nextCard++}`
+    const id = newCard(f.board, f.column, f.title, t)
     update(t.id, (x) => ({
       ...x,
       messages: [...x.messages, sys('card', `Card ${id} added to ${f.board} · ${f.column}`)],
@@ -432,10 +472,10 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
       tags: t.convTags.slice(0, 2), thread: t.id, isNew: true,
       contact: crm ?? { name: t.name, email: t.contact.email ?? t.contact.handle ?? '', company: t.contact.company ?? '', country: t.contact.country, tag: t.tag },
       sla: { label: f.priority === 'Urgent' ? '30m' : f.priority === 'High' ? '1h' : '4h', kind: 'Resolution' },
-      ...(f.card ? { card: { id: `${BOARD_PREFIX[f.board]}-${nextCard}`, column: 'Triage', board: f.board } } : {}),
     })
     const req = `#${r.id}`
-    const card = `${BOARD_PREFIX[f.board]}-${nextCard++}`
+    const card = f.card ? newCard(f.board, 'Triage', f.title, t, r.id) : null
+    if (card) patchRequest(r.id, { card: { id: card, column: getCard(card)?.status ?? 'Triage', board: f.board } })
     update(t.id, (x) => ({
       ...x,
       messages: [...x.messages,
@@ -506,7 +546,7 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
             ))}
             <MenuSep />
             <MenuLabel>Teams</MenuLabel>
-            {ROUTING_TEAMS.map((g) => (
+            {teamsStore.get().map((g) => (
               <MenuItem key={g.id} icon={UsersRound} onClick={() => assignTeam(g.name)} right={!t.assignee && t.team === g.name ? <Check size={14} strokeWidth={1.8} /> : null}>{g.name}</MenuItem>
             ))}
             <MenuSep />
@@ -653,9 +693,10 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
                 <div className="row" style={{ gap: 6, marginTop: 8 }}>
                   <Button size="sm" onClick={() => { setText(t.draft); update(t.id, (x) => ({ ...x, draft: null })); taRef.current?.focus() }}>Use draft</Button>
                   <Menu width={180} trigger={<Button size="sm" variant="ghost">Rewrite</Button>}>
-                    <MenuItem onClick={() => update(t.id, (x) => ({ ...x, draft: x.draft.replace(/^Yes, /, 'Good news: ') }))}>Friendlier</MenuItem>
-                    <MenuItem onClick={() => update(t.id, (x) => ({ ...x, draft: x.draft.split('. ')[0] + '.' }))}>Shorter</MenuItem>
-                    <MenuItem onClick={() => update(t.id, (x) => ({ ...x, draft: x.draft.replace('I can', 'We can') }))}>More formal</MenuItem>
+                    <MenuItem onClick={withAi(() => update(t.id, (x) => ({ ...x, draft: x.draft.replace(/^Yes, /, 'Good news: ') })))}>Friendlier</MenuItem>
+                    <MenuItem onClick={withAi(() => update(t.id, (x) => ({ ...x, draft: x.draft.split('. ')[0] + '.' })))}>Shorter</MenuItem>
+                    <MenuItem onClick={withAi(() => update(t.id, (x) => ({ ...x, draft: x.draft.replace('I can', 'We can') })))}>More formal</MenuItem>
+                    <div className="ez-meta inbox-ai-source">{aiSourceLine(aiState)}</div>
                   </Menu>
                 </div>
               </div>
@@ -739,10 +780,12 @@ export default function Conversation({ t, view, backlogItem, update, addEvent, c
             {mode === 'reply' && canVoice && <Button size="sm" variant="ghost" iconOnly icon={MicIcon} aria-label="Record voice message" onClick={() => { setPop(null); setRec(true) }} />}
             <Menu width={200} trigger={<Button size="sm" variant="ghost" iconOnly icon={Sparkles} aria-label="AI writing tools" />}>
               <MenuLabel>AI</MenuLabel>
-              <MenuItem onClick={() => setText((s) => (s ? s.replace(/^./, (c) => c.toUpperCase()).replace(/\s+/g, ' ').trim() : s))}>Fix grammar</MenuItem>
-              <MenuItem onClick={() => setText((s) => (s ? `Thanks for your patience. ${s}` : s))}>Make friendlier</MenuItem>
-              <MenuItem onClick={() => setText((s) => (s ? s.split('. ')[0].replace(/\.?$/, '.') : s))}>Make shorter</MenuItem>
-              <MenuItem onClick={() => update(t.id, (x) => ({ ...x, draft: x.draft ?? `Hi ${firstName(x.name)}, thanks for your message. ${x.snippet.endsWith('?') ? 'Let me answer that for you.' : 'I am looking into this now.'}` }))}>Draft a reply</MenuItem>
+              <MenuItem disabled={!text.trim()} onClick={withAi(() => setText((s) => (s ? s.replace(/^./, (c) => c.toUpperCase()).replace(/\s+/g, ' ').trim() : s)))}>Fix grammar</MenuItem>
+              <MenuItem disabled={!text.trim()} onClick={withAi(() => setText((s) => (s ? `Thanks for your patience. ${s}` : s)))}>Make friendlier</MenuItem>
+              <MenuItem disabled={!text.trim()} onClick={withAi(() => setText((s) => (s ? s.split('. ')[0].replace(/\.?$/, '.') : s)))}>Make shorter</MenuItem>
+              <MenuItem onClick={withAi(() => update(t.id, (x) => ({ ...x, draft: x.draft ?? `Hi ${firstName(x.name)}, thanks for your message. ${x.snippet.endsWith('?') ? 'Let me answer that for you.' : 'I am looking into this now.'}` })))}>Draft a reply</MenuItem>
+              <MenuSep />
+              <div className="ez-meta inbox-ai-source">{aiSourceLine(aiState)}</div>
             </Menu>
             <span className="grow" />
             {t.channel === 'sms' && mode === 'reply' && <span className="ez-meta ez-mono">{text.length}/160{text.length > 160 ? ` · ${Math.ceil(text.length / 153)} parts` : ''}</span>}

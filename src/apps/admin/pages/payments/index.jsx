@@ -1,53 +1,24 @@
+// Payment gateways: the gateways organizations connect to take payments from their own customers through payment links.
+// EzyDesk never holds that money and does not bill organizations here.
 import './payments.css'
-import { useEffect, useState } from 'react'
-import { CircleCheck, RefreshCw, Search, Mail, Flag, ExternalLink, Pause, Play, Ban, TriangleAlert } from 'lucide-react'
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { CircleCheck, RefreshCw, Search, Mail, Flag, Pause, Play, TriangleAlert, Download, MessageSquare, FileText, Info } from 'lucide-react'
 import {
   PageHeader, Button, Chip, Dot, Panel, KpiRow, Table, Tabs, Segmented, Input, Select, Field, Textarea, Modal, Drawer, Progress, Empty,
 } from '../../../../components/ui'
-import { orgById } from '../../data'
+import { toast } from '../../Shell'
+import { ConfirmModal, OrgLink, StatusChip, useOrgs } from '../../admin-kit'
+import { logAudit, findOrg, nowLabel } from '../../store'
+import { Toggle } from '../support/kit'
+import { addSupportRequest, addSupportMessage, findSupportRequest, supportRequestFor, supportHref } from '../support/store'
+import { usePayments, usePaymentsUi, patchGateway, patchGatewayOrg, patchIssue, addIssueEvent, gatewayStatus, evidenceStatus } from './store'
 
 /* ---------- helpers ---------- */
 const fmt = (n) => Math.round(n).toLocaleString('en-US')
-const initials = (n) => n.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
-const orgName = (id) => orgById(id)?.name ?? id
-function Org({ id, sub }) {
-  const name = orgName(id)
-  return <span className="adm-payments-org"><span className="adm-payments-logo">{initials(name)}</span><span><span className="truncate">{name}</span>{sub && <span className="muted xs">{sub}</span>}</span></span>
-}
-function useToast() {
-  const [msg, setMsg] = useState(null)
-  useEffect(() => { if (!msg) return undefined; const t = setTimeout(() => setMsg(null), 2800); return () => clearTimeout(t) }, [msg])
-  return [msg ? <div className="adm-payments-toast" role="status"><CircleCheck />{msg}</div> : null, setMsg]
-}
-function Confirm({ c, onClose }) {
-  const [reason, setReason] = useState('')
-  if (!c) return null
-  return (
-    <Modal open onClose={onClose} title={c.title} width={470}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant={c.danger ? 'danger' : 'primary'} disabled={c.reason && !reason.trim()} onClick={() => { c.onYes(reason.trim()); onClose() }}>{c.label}</Button></>}>
-      <div className="stack">
-        <div style={{ fontSize: 13.5 }}>{c.body}</div>
-        {c.reason && <Field label={c.reasonLabel ?? 'Reason'}><Textarea value={reason} onChange={(e) => setReason(e.target.value)} style={{ minHeight: 70 }} placeholder={c.placeholder ?? 'Shown in the audit log'} /></Field>}
-      </div>
-    </Modal>
-  )
-}
-const Toggle = ({ on, onChange, label }) => <button role="switch" aria-checked={on} aria-label={label} className={`switch${on ? ' on' : ''}`} onClick={(e) => { e.stopPropagation(); onChange(!on) }} />
+const orgName = (id) => findOrg(id)?.name ?? id
 
-/* ---------- data ---------- */
-const GATEWAYS = [
-  { id: 'shurjopay', name: 'ShurjoPay', color: '#0b7a3e', region: 'Bangladesh', currencies: 'BDT', methods: 'Cards, bKash, Nagad, Rocket, net banking', enabled: true, status: 'Operational', tone: 'ok', success: 96.8, fee: 'ShurjoPay charges the org directly, about 1.5% to 2.5% per payment depending on method.',
-    orgs: [{ org: 'daraz-mart', mode: 'Live', since: '2 Sep 2025', last: '4 min ago', vol: '৳ 6.82M', paused: false }, { org: 'shikho', mode: 'Live', since: '11 Oct 2025', last: '18 min ago', vol: '৳ 2.14M', paused: false }, { org: 'acme', mode: 'Live', since: '14 Apr 2026', last: '26 min ago', vol: '৳ 672.5K', paused: false }, { org: 'kite', mode: 'Sandbox', since: '12 Nov 2026', last: 'Yesterday', vol: 'Test only', paused: false }] },
-  { id: 'sslcommerz', name: 'SSLCommerz', color: '#1d4ed8', region: 'Bangladesh', currencies: 'BDT, USD', methods: 'Cards, mobile banking, net banking, EMI', enabled: true, status: 'Degraded', tone: 'warn', success: 93.1, fee: 'SSLCommerz charges the org directly, about 2.0% to 2.5% per payment; EMI costs extra.', note: 'IPN callbacks delayed up to 6 minutes since 08:30',
-    orgs: [{ org: 'daraz-mart', mode: 'Live', since: '14 Aug 2025', last: '1 min ago', vol: '৳ 4.30M', paused: false }, { org: 'acme', mode: 'Live', since: '22 Jun 2026', last: '1 h ago', vol: '৳ 299.3K + $ 1.7K', paused: false }, { org: 'shikho', mode: 'Sandbox', since: '3 Nov 2026', last: '2 days ago', vol: 'Test only', paused: false }] },
-  { id: 'bkash', name: 'bKash', color: '#d12053', region: 'Bangladesh', currencies: 'BDT', methods: 'bKash wallet (tokenized checkout)', enabled: true, status: 'Operational', tone: 'ok', success: 97.9, fee: 'bKash merchant fees apply to the org, about 1.5% per payment.',
-    orgs: [{ org: 'daraz-mart', mode: 'Live', since: '20 Jan 2026', last: 'Just now', vol: '৳ 3.96M', paused: false }, { org: 'shikho', mode: 'Live', since: '6 Feb 2026', last: '7 min ago', vol: '৳ 1.27M', paused: false }] },
-  { id: 'nagad', name: 'Nagad', color: '#ea580c', region: 'Bangladesh', currencies: 'BDT', methods: 'Nagad wallet', enabled: true, beta: true, status: 'Operational', tone: 'ok', success: 95.2, fee: 'Nagad merchant fees apply to the org, about 1.4% per payment.',
-    orgs: [{ org: 'daraz-mart', mode: 'Sandbox', since: '9 Nov 2026', last: '3 h ago', vol: 'Test only', paused: false }] },
-  { id: 'stripe', name: 'Stripe', color: '#635bff', region: 'Global', currencies: '135+ currencies', methods: 'Cards, Apple Pay, Google Pay, Link', enabled: true, status: 'Operational', tone: 'ok', success: 98.4, fee: 'Connected via Stripe Connect Standard; Stripe bills the org. EzyDesk adds no application fee.',
-    orgs: [{ org: 'acme', mode: 'Live', since: '20 Feb 2026', last: '9 min ago', vol: '$ 128.4K', paused: false }, { org: 'rossi', mode: 'Live', since: '8 Mar 2026', last: '1 h ago', vol: '€ 21.9K', paused: false }, { org: 'hoshi', mode: 'Live', since: '2 Feb 2026', last: '12 min ago', vol: '¥ 6.1M', paused: false }, { org: 'northwind', mode: 'Live', since: '9 May 2026', last: '4 days ago', vol: '£ 2.3K', paused: false }, { org: 'carter', mode: 'Sandbox', since: '13 Nov 2026', last: 'Today', vol: 'Test only', paused: false }] },
-  { id: 'paypal', name: 'PayPal', color: '#003087', region: 'Global', currencies: '25 currencies', methods: 'PayPal balance, cards, Pay Later', enabled: false, status: 'Not enabled', tone: undefined, success: null, fee: 'PayPal partner onboarding is pending. Orgs cannot connect PayPal until it is enabled here.', orgs: [] },
-]
+/* ---------- data: payment links, last 30 days ---------- */
 const BYORG = [
   { org: 'daraz-mart', sent: 9120, opened: 7840, paid: 6410, expired: 1980, failed: 214, vol: '৳ 15.1M', top: 'ShurjoPay' },
   { org: 'shikho', sent: 4310, opened: 3720, paid: 3050, expired: 940, failed: 96, vol: '৳ 3.41M', top: 'bKash' },
@@ -59,94 +30,119 @@ const BYORG = [
 ]
 const RECENT = [
   { id: 'PL-88431', org: 'daraz-mart', amount: '৳ 2,850', gw: 'ShurjoPay', status: 'Paid', when: '2 min ago', by: 'AI agent' },
-  { id: 'PL-88430', org: 'acme', amount: '$ 49.00', gw: 'Stripe', status: 'Opened', when: '6 min ago', by: 'Maya Chen' },
+  { id: 'PL-88430', org: 'acme', amount: '$ 49.00', gw: 'Stripe', status: 'Opened', when: '6 min ago', by: 'Sara Ali' },
   { id: 'PL-88428', org: 'shikho', amount: '৳ 1,500', gw: 'bKash', status: 'Paid', when: '9 min ago', by: 'Rafi Islam' },
   { id: 'PL-88425', org: 'hoshi', amount: '¥ 12,400', gw: 'Stripe', status: 'Sent', when: '14 min ago', by: 'Yuki Tanaka' },
   { id: 'PL-88419', org: 'daraz-mart', amount: '৳ 640', gw: 'SSLCommerz', status: 'Failed', when: '21 min ago', by: 'AI agent' },
-  { id: 'PL-88402', org: 'rossi', amount: '€ 120.00', gw: 'Stripe', status: 'Expired', when: '1 h ago', by: 'Giulia Bianchi' },
-]
-const ISSUES = [
-  { id: 'DSP-2041', kind: 'Disputed', org: 'daraz-mart', gw: 'SSLCommerz', amount: '৳ 12,450', customer: 'r•••••@gmail.com', reason: 'Chargeback: product not received', opened: '15 Nov', due: 'Evidence due 22 Nov', link: 'PL-87120',
-    timeline: [['15 Nov 11:20', 'Chargeback raised by issuing bank (City Bank)'], ['9 Nov 16:02', 'Paid by card ending 4417'], ['9 Nov 15:58', 'Payment link sent by AI agent in WhatsApp conversation']] },
-  { id: 'DSP-2038', kind: 'Disputed', org: 'acme', gw: 'Stripe', amount: '$ 249.00', customer: 'j•••@protonmail.com', reason: 'Dispute: fraudulent', opened: '14 Nov', due: 'Evidence due 28 Nov', link: 'PL-86904',
-    timeline: [['14 Nov 08:41', 'Stripe dispute opened (reason: fraudulent)'], ['2 Nov 13:10', 'Paid by card ending 0071'], ['2 Nov 13:02', 'Payment link sent by Maya Chen in chat']] },
-  { id: 'PL-88412', kind: 'Failed', org: 'shikho', gw: 'ShurjoPay', amount: '৳ 1,500', customer: '+880 17•• •••219', reason: 'Paid at gateway, IPN not received. Link still shows Opened.', opened: 'Today 09:12', link: 'PL-88412',
-    timeline: [['Today 09:14', 'ShurjoPay reports transaction SP-55102 successful'], ['Today 09:12', 'Customer opened link']] },
-  { id: 'PL-88390', kind: 'Failed', org: 'daraz-mart', gw: 'bKash', amount: '৳ 3,200', customer: '+880 18•• •••441', reason: 'Insufficient wallet balance (2 attempts)', opened: 'Today 08:40', link: 'PL-88390',
-    timeline: [['Today 08:44', 'Second attempt declined'], ['Today 08:40', 'First attempt declined: insufficient balance']] },
-  { id: 'PL-88301', kind: 'Failed', org: 'hoshi', gw: 'Stripe', amount: '¥ 8,800', customer: 'k•••@yahoo.co.jp', reason: 'Card declined: do_not_honor', opened: 'Yesterday', link: 'PL-88301',
-    timeline: [['Yesterday 21:03', 'Card declined by issuer']] },
-  { id: 'PL-88277', kind: 'Failed', org: 'rossi', gw: 'Stripe', amount: '€ 120.00', customer: 'm•••@libero.it', reason: 'Webhook signature invalid: org rotated Stripe secret', opened: 'Yesterday', link: 'PL-88277',
-    timeline: [['Yesterday 17:30', '14 webhook deliveries rejected (signature mismatch)']] },
+  { id: 'PL-88402', org: 'rossi', amount: '€ 120.00', gw: 'Stripe', status: 'Expired', when: '1 h ago', by: 'Giulia Conti' },
 ]
 const stTone = { Paid: 'ok', Opened: 'info', Sent: undefined, Failed: 'bad', Expired: 'warn' }
 
 /* ---------- gateways ---------- */
 function GwName({ g, sub }) {
-  return <span className="adm-payments-gw"><span className="adm-payments-gwlogo" style={{ background: g.color }}>{g.name.slice(0, 2)}</span><span className="stack sm" style={{ gap: 0 }}><b style={{ fontWeight: 600 }}>{g.name}{g.beta && <Chip tone="acc" style={{ marginLeft: 6 }}>Beta</Chip>}</b>{sub && <span className="muted xs">{sub}</span>}</span></span>
+  return (
+    <span className="adm-payments-gw">
+      <span className={`adm-payments-gwlogo ${g.tint}`} aria-hidden="true">{g.name.slice(0, 2)}</span>
+      <span className="adm-payments-gwtext"><span className="ez-row-title">{g.name}{g.beta && <Chip tone="acc" className="adm-payments-beta">Beta</Chip>}</span>{sub && <span className="ez-meta">{sub}</span>}</span>
+    </span>
+  )
 }
 
-function Gateways({ toast, confirm }) {
-  const [gws, setGws] = useState(GATEWAYS)
+function Gateways() {
+  const { gateways: gws } = usePayments()
+  const [orgs] = useOrgs()
   const [openId, setOpenId] = useState(null)
+  const [ask, setAsk] = useState(null)
   const open = gws.find((g) => g.id === openId)
-  const patch = (id, fn) => setGws((all) => all.map((g) => (g.id === id ? fn(g) : g)))
-  const patchOrg = (id, org, fn) => patch(id, (g) => ({ ...g, orgs: g.orgs.map((o) => (o.org === org ? fn(o) : o)) }))
-  const setEnabled = (g, on) => {
-    if (on) { patch(g.id, (x) => ({ ...x, enabled: true, status: 'Operational', tone: 'ok' })); toast(`${g.name} enabled for all orgs`); return }
-    confirm({
-      title: `Disable ${g.name} platform-wide`, label: 'Disable gateway', danger: true, reason: true,
-      body: <>{g.orgs.length} organizations have {g.name} connected. Open payment links keep working until they expire; agents and AI agents cannot send new {g.name} links. Orgs are notified.</>,
-      onYes: () => { patch(g.id, (x) => ({ ...x, enabled: false, status: 'Disabled', tone: 'bad' })); toast(`${g.name} disabled platform-wide`) },
-    })
+  const live = (g) => g.orgs.filter((o) => o.mode === 'Live').length
+  const sandbox = (g) => g.orgs.filter((o) => o.mode === 'Sandbox').length
+
+  const setEnabled = (g, on) => setAsk(on ? {
+    title: `Turn ${g.name} back on for all organizations?`, label: `Turn on ${g.name}`,
+    body: <>Agents and AI agents can send {g.name} payment links again. The {g.orgs.length} connected organizations keep their own keys, so nothing has to be set up again.</>,
+    run: (reason) => {
+      patchGateway(g.id, { enabled: true })
+      logAudit({ action: 'Gateway enabled', target: g.name, reason, before: { platform: 'off' }, after: { platform: 'on' }, detail: `${g.orgs.length} organizations connected` })
+      toast(`${g.name} is on for all organizations`)
+    },
+  } : {
+    title: `Turn off ${g.name} for all organizations?`, label: `Turn off ${g.name}`, danger: true,
+    body: <>{g.orgs.length} organizations have {g.name} connected ({live(g)} live). Payment links already sent keep working until they expire; nobody can send new {g.name} links. Owners of the connected organizations get an email with your reason.</>,
+    run: (reason) => {
+      patchGateway(g.id, { enabled: false })
+      logAudit({ action: 'Gateway disabled', target: g.name, reason, before: { platform: 'on' }, after: { platform: 'off' }, detail: `${g.orgs.length} organizations affected, owners emailed` })
+      toast(`${g.name} turned off platform-wide`)
+    },
+  })
+  const pause = (g, o) => setAsk({
+    title: `Pause ${g.name} for ${orgName(o.org)}?`, label: 'Pause gateway', danger: true,
+    body: <>New payment links from {orgName(o.org)} cannot use {g.name} until you resume it. Links already paid are not affected. The owner gets an email with your reason.</>,
+    run: (reason) => {
+      patchGatewayOrg(g.id, o.org, { paused: true, pausedReason: reason })
+      logAudit({ action: 'Gateway paused', org: o.org, target: g.name, reason, before: { [g.id]: 'active' }, after: { [g.id]: 'paused' } })
+      toast(`${g.name} paused for ${orgName(o.org)}`)
+    },
+  })
+  const resume = (g, o) => {
+    patchGatewayOrg(g.id, o.org, { paused: false, pausedReason: null })
+    logAudit({ action: 'Gateway resumed', org: o.org, target: g.name, before: { [g.id]: 'paused' }, after: { [g.id]: 'active' } })
+    toast(`${g.name} resumed for ${orgName(o.org)}`)
   }
-  const live = gws.reduce((a, g) => a + g.orgs.filter((o) => o.mode === 'Live').length, 0)
+  const healthCheck = (g) => {
+    const result = g.health === 'degraded' ? 'API responds, IPN callbacks about 6 minutes late' : `responded in ${g.ms} ms`
+    patchGateway(g.id, { checked: `${nowLabel()}, by you: ${result}` })
+    toast(g.health === 'degraded' ? `${g.name} is still degraded: IPN callbacks are late` : `${g.name} health check passed in ${g.ms} ms`)
+  }
+
   return (
     <>
       <KpiRow items={[
-        { label: 'Gateways enabled', value: `${gws.filter((g) => g.enabled).length} of ${gws.length}` },
-        { label: 'Live connections', value: live },
-        { label: 'Sandbox connections', value: gws.reduce((a, g) => a + g.orgs.filter((o) => o.mode === 'Sandbox').length, 0) },
+        { label: 'Gateways on', value: `${gws.filter((g) => g.enabled).length} of ${gws.length}` },
+        { label: 'Live connections', value: gws.reduce((a, g) => a + live(g), 0) },
+        { label: 'Sandbox connections', value: gws.reduce((a, g) => a + sandbox(g), 0) },
         { label: 'Payment success (7d)', value: '96.9%' },
       ]} />
-      <div className="adm-payments-banner" style={{ background: 'var(--info-soft)', color: 'var(--info)' }}>
-        <CircleCheck /><span className="grow">Gateways are used for payment links orgs send to their own customers in chat. EzyDesk never holds the money and does not bill orgs through these.</span>
+      <div className="adm-payments-banner info">
+        <Info /><span className="grow">Organizations connect these gateways with their own merchant accounts and send payment links to their customers in chat. EzyDesk never holds the money, and this is not how organizations pay EzyDesk.</span>
       </div>
       <Panel pad={false} className="adm-payments-section">
         <Table onRowClick={(r) => setOpenId(r.id)} columns={[
           { key: 'name', label: 'Gateway', render: (g) => <GwName g={g} sub={g.region} /> },
           { key: 'methods', label: 'Methods', render: (g) => <span className="muted small">{g.methods}</span> },
-          { key: 'status', label: 'Status', render: (g) => <span className="row small"><Dot tone={g.tone} />{g.status}</span> },
-          { key: 'orgs', label: 'Orgs connected', render: (g) => (g.orgs.length ? <span className="small">{g.orgs.filter((o) => o.mode === 'Live').length} live · {g.orgs.filter((o) => o.mode === 'Sandbox').length} sandbox</span> : <span className="muted small">None</span>) },
-          { key: 'success', label: 'Success 7d', align: 'right', render: (g) => (g.success ? `${g.success}%` : '–') },
-          { key: 'enabled', label: 'Platform-wide', align: 'right', render: (g) => <span className="adm-payments-onoff" style={{ justifyContent: 'flex-end' }}><span className="muted small">{g.enabled ? 'Enabled' : 'Off'}</span><Toggle on={g.enabled} label={`${g.name} enabled`} onChange={(on) => setEnabled(g, on)} /></span> },
+          { key: 'status', label: 'Status', render: (g) => { const s = gatewayStatus(g); return <span className="row small"><Dot tone={s.tone} />{s.label}</span> } },
+          { key: 'live', label: 'Live orgs', align: 'right', render: (g) => <span className="ez-mono">{live(g)}</span> },
+          { key: 'sandbox', label: 'Sandbox orgs', align: 'right', render: (g) => <span className="ez-mono">{sandbox(g)}</span> },
+          { key: 'success', label: 'Success 7d', align: 'right', render: (g) => <span className="ez-mono">{g.success}%</span> },
+          { key: 'enabled', label: 'On for all orgs', align: 'right', render: (g) => <span className="adm-payments-onoff" onClick={(e) => e.stopPropagation()}><Toggle on={g.enabled} label={`${g.name} on for all organizations`} onChange={(on) => setEnabled(g, on)} /></span> },
         ]} rows={gws} />
       </Panel>
-      <Drawer open={!!open} onClose={() => setOpenId(null)} title="Gateway"
-        footer={open && <><Button icon={RefreshCw} style={{ marginRight: 'auto' }} onClick={() => toast(`${open.name} health check passed in 412 ms`)}>Run health check</Button><Button onClick={() => setOpenId(null)}>Close</Button></>}>
+
+      <Drawer open={!!open} onClose={() => setOpenId(null)} title={open ? `${open.name} gateway` : ''}
+        footer={open && <><Button icon={RefreshCw} style={{ marginRight: 'auto' }} onClick={() => healthCheck(open)}>Run health check</Button><Button onClick={() => setOpenId(null)}>Close</Button></>}>
         {open && (
-          <div className="stack" style={{ gap: 16 }}>
-            <div className="row"><GwName g={open} sub={`${open.region} · ${open.currencies}`} /><span className="grow" /><Chip tone={open.enabled ? 'ok' : undefined}>{open.enabled ? 'Enabled' : 'Off'}</Chip></div>
-            {open.note && <div className="adm-payments-banner" style={{ marginBottom: 0 }}><TriangleAlert />{open.note}</div>}
+          <div className="stack adm-payments-drawer">
+            <div className="row"><GwName g={open} sub={`${open.region} · ${open.currencies}`} /><span className="grow" /><Chip tone={open.enabled ? 'ok' : 'bad'}>{open.enabled ? 'On for all orgs' : 'Off platform-wide'}</Chip></div>
+            {open.note && open.enabled && <div className="adm-payments-banner flat"><TriangleAlert /><span className="grow">{open.note}</span></div>}
             <dl className="adm-payments-kv">
-              <dt>Status</dt><dd className="row"><Dot tone={open.tone} />{open.status}</dd>
+              <dt>Status</dt><dd className="row"><Dot tone={gatewayStatus(open).tone} />{gatewayStatus(open).label}</dd>
+              <dt>Last health check</dt><dd>{open.checked}</dd>
               <dt>Methods</dt><dd>{open.methods}</dd>
               <dt>Callback URL</dt><dd className="mono">pay.ezydesk.app/cb/{open.id}</dd>
               <dt>IPN / webhook</dt><dd className="mono">hooks.ezydesk.app/pay/{open.id}</dd>
-              <dt>Credentials</dt><dd>Stored per org, encrypted. Sandbox and live keys are separate.</dd>
+              <dt>Credentials</dt><dd>Each organization's own keys, stored encrypted. Sandbox and live keys are separate.</dd>
             </dl>
-            <div className="adm-payments-note"><b style={{ color: 'var(--fg)' }}>Fees · </b>{open.fee}</div>
+            <div className="adm-payments-note"><b>Fees · </b>{open.fee}</div>
             <div>
-              <h3 style={{ fontSize: 13.5, marginBottom: 8 }}>Connected organizations</h3>
-              {open.orgs.length === 0 ? <Empty title="No orgs connected" /> : (
+              <h3 className="ez-section-title adm-payments-h">Connected organizations</h3>
+              {open.orgs.length === 0 ? <Empty title="No organizations connected">Organizations connect {open.name} from Integrations in their workspace.</Empty> : (
                 <Panel pad={false}>
                   <Table columns={[
-                    { key: 'org', label: 'Organization', render: (o) => <Org id={o.org} sub={`Since ${o.since}`} /> },
-                    { key: 'mode', label: 'Mode', render: (o) => <Chip tone={o.mode === 'Live' ? 'ok' : 'info'}>{o.mode}</Chip> },
-                    { key: 'vol', label: '30d', render: (o) => <span className="small">{o.paused ? <Chip tone="warn">Paused</Chip> : o.vol}</span> },
+                    { key: 'org', label: 'Organization', render: (o) => <OrgLink id={o.org} /> },
+                    { key: 'mode', label: 'Mode', render: (o) => { const st = orgs.find((x) => x.id === o.org)?.status; return <span className="row">{o.paused ? <Chip tone="warn">Paused</Chip> : <Chip tone={o.mode === 'Live' ? 'ok' : 'info'}>{o.mode}</Chip>}{(st === 'suspended' || st === 'deletion') && <StatusChip status={st} />}</span> } },
+                    { key: 'vol', label: 'Volume 30d', align: 'right', render: (o) => <span className="small">{o.vol}</span> },
                     { key: 'act', label: '', align: 'right', render: (o) => (o.paused
-                      ? <Button size="sm" icon={Play} onClick={() => { patchOrg(open.id, o.org, (x) => ({ ...x, paused: false })); toast(`${open.name} resumed for ${orgName(o.org)}`) }}>Resume</Button>
-                      : <Button size="sm" variant="ghost" icon={Pause} onClick={() => confirm({ title: `Pause ${open.name} for ${orgName(o.org)}`, label: 'Pause', danger: true, reason: true, body: 'New payment links from this org cannot use this gateway until resumed. Already-paid links are not affected.', onYes: () => { patchOrg(open.id, o.org, (x) => ({ ...x, paused: true })); toast(`${open.name} paused for ${orgName(o.org)}`) } })}>Pause</Button>) },
+                      ? <Button size="sm" icon={Play} onClick={() => resume(open, o)}>Resume</Button>
+                      : <Button size="sm" variant="ghost" icon={Pause} onClick={() => pause(open, o)}>Pause</Button>) },
                   ]} rows={open.orgs.map((o) => ({ ...o, id: o.org }))} />
                 </Panel>
               )}
@@ -154,156 +150,238 @@ function Gateways({ toast, confirm }) {
           </div>
         )}
       </Drawer>
+
+      <ConfirmModal open={!!ask} onClose={() => setAsk(null)} title={ask?.title} body={ask?.body} confirmLabel={ask?.label} danger={ask?.danger}
+        reasonPlaceholder="For example: gateway asked us to stop new payments while they fix duplicate callbacks"
+        onConfirm={(reason) => { ask.run(reason); setAsk(null) }} />
     </>
   )
 }
 
 /* ---------- payment links activity ---------- */
-function Links({ toast }) {
-  const [period, setPeriod] = useState('30d')
-  const [status, setStatus] = useState('All statuses')
+const PERIODS = [{ id: '7d', label: '7 days' }, { id: '30d', label: '30 days' }, { id: '90d', label: '90 days' }]
+const NUMS = ['sent', 'opened', 'paid', 'expired', 'failed']
+
+function Links() {
+  const [ui, setUi] = usePaymentsUi()
+  const { period, status } = ui
   const k = { '7d': 0.24, '30d': 1, '90d': 2.9 }[period]
-  const tot = BYORG.reduce((a, r) => ({ sent: a.sent + r.sent, opened: a.opened + r.opened, paid: a.paid + r.paid, expired: a.expired + r.expired, failed: a.failed + r.failed }), { sent: 0, opened: 0, paid: 0, expired: 0, failed: 0 })
+  // Scale each row first, then add the rows up, so the KPIs always equal the table.
+  const rows = BYORG.map((r) => ({ ...r, id: r.org, ...Object.fromEntries(NUMS.map((n) => [n, Math.round(r[n] * k)])) }))
+  const tot = Object.fromEntries(NUMS.map((n) => [n, rows.reduce((a, r) => a + r[n], 0)]))
   const recent = RECENT.filter((r) => status === 'All statuses' || r.status === status)
+  const exportCsv = () => {
+    const head = ['Organization', 'Top gateway', ...NUMS.map((n) => n[0].toUpperCase() + n.slice(1)), 'Volume (30 days)']
+    const body = rows.map((r) => [orgName(r.org), r.top, ...NUMS.map((n) => r[n]), r.vol])
+    const csv = [head, ...body].map((line) => line.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url; a.download = `payment-links-by-org-${period}.csv`; a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    toast(`Downloaded payment-links-by-org-${period}.csv`)
+  }
   return (
     <>
-      <div className="row" style={{ marginBottom: 14 }}><Segmented value={period} onChange={setPeriod} items={[{ id: '7d', label: '7 days' }, { id: '30d', label: '30 days' }, { id: '90d', label: '90 days' }]} /><span className="grow" /><Button size="sm" onClick={() => toast('CSV export emailed to nadia@ezydesk.app')}>Export CSV</Button></div>
+      <div className="row adm-payments-filters"><Segmented value={period} onChange={(p) => setUi({ period: p })} items={PERIODS} /><span className="grow" /><Button size="sm" icon={Download} onClick={exportCsv}>Export CSV</Button></div>
       <KpiRow items={[
-        { label: 'Links sent', value: fmt(tot.sent * k) },
-        { label: 'Paid', value: fmt(tot.paid * k), delta: `${Math.round((tot.paid / tot.sent) * 100)}% conversion`, trend: 'up' },
-        { label: 'Expired', value: fmt(tot.expired * k) },
-        { label: 'Failed', value: fmt(tot.failed * k) },
+        { label: 'Links sent', value: fmt(tot.sent) },
+        { label: 'Paid', value: fmt(tot.paid), delta: `${Math.round((tot.paid / tot.sent) * 100)}% conversion`, trend: 'up' },
+        { label: 'Expired', value: fmt(tot.expired) },
+        { label: 'Failed', value: fmt(tot.failed) },
         { label: 'Sent by AI agents', value: '38%' },
       ]} />
       <div className="grid g21 adm-payments-section">
         <Panel title="By organization" pad={false}>
           <Table columns={[
-            { key: 'org', label: 'Organization', render: (r) => <Org id={r.org} sub={r.top} /> },
-            { key: 'sent', label: 'Sent', align: 'right', render: (r) => fmt(r.sent * k) },
-            { key: 'paid', label: 'Paid', align: 'right', render: (r) => fmt(r.paid * k) },
-            { key: 'expired', label: 'Expired', align: 'right', render: (r) => fmt(r.expired * k) },
-            { key: 'failed', label: 'Failed', align: 'right', render: (r) => fmt(r.failed * k) },
-            { key: 'conv', label: 'Conversion', width: 120, render: (r) => { const c = Math.round((r.paid / r.sent) * 100); return <div><Progress value={c} tone={c < 50 ? 'warn' : undefined} /><span className="xs muted">{c}%</span></div> } },
-            { key: 'vol', label: 'Volume', align: 'right', render: (r) => <b style={{ fontWeight: 500 }}>{r.vol}</b> },
-          ]} rows={BYORG.map((r) => ({ ...r, id: r.org }))} />
+            { key: 'org', label: 'Organization', render: (r) => <OrgLink id={r.org} /> },
+            { key: 'top', label: 'Top gateway', render: (r) => <span className="small">{r.top}</span> },
+            { key: 'sent', label: 'Sent', align: 'right', render: (r) => <span className="ez-mono">{fmt(r.sent)}</span> },
+            { key: 'paid', label: 'Paid', align: 'right', render: (r) => <span className="ez-mono">{fmt(r.paid)}</span> },
+            { key: 'expired', label: 'Expired', align: 'right', render: (r) => <span className="ez-mono">{fmt(r.expired)}</span> },
+            { key: 'failed', label: 'Failed', align: 'right', render: (r) => <span className="ez-mono">{fmt(r.failed)}</span> },
+            { key: 'conv', label: 'Conversion', align: 'right', render: (r) => { const c = r.sent ? Math.round((r.paid / r.sent) * 100) : 0; return <Chip tone={c < 50 ? 'warn' : undefined}>{c}%</Chip> } },
+            { key: 'vol', label: 'Volume 30d', align: 'right', render: (r) => <span className="small">{r.vol}</span> },
+          ]} rows={rows} />
+          <div className="muted xs adm-payments-foot">All {rows.length} organizations that sent payment links in this period. Volume is always the last 30 days, in each organization's own currency.</div>
         </Panel>
         <Panel title="Funnel">
           <div className="adm-payments-funnel">
             {[['Sent', tot.sent], ['Opened', tot.opened], ['Paid', tot.paid], ['Expired', tot.expired], ['Failed', tot.failed]].map(([l, v]) => (
-              <div key={l}><span className="muted">{l}</span><Progress value={(v / tot.sent) * 100} tone={l === 'Failed' ? 'bad' : l === 'Expired' ? 'warn' : l === 'Paid' ? 'ok' : undefined} /><b>{fmt(v * k)}</b></div>
+              <div key={l}><span className="muted">{l}</span><Progress value={tot.sent ? (v / tot.sent) * 100 : 0} tone={l === 'Failed' ? 'bad' : l === 'Expired' ? 'warn' : l === 'Paid' ? 'ok' : undefined} /><b className="ez-mono">{fmt(v)}</b></div>
             ))}
           </div>
-          <div className="muted xs" style={{ marginTop: 12 }}>Default link expiry is 24 hours. Volume is shown in each org&apos;s currency and never converted.</div>
+          <div className="muted xs adm-payments-funnel-note">Links expire after 24 hours unless the organization changes it. Links still open are neither paid, expired nor failed.</div>
         </Panel>
       </div>
-      <Panel title="Recent links" pad={false} actions={<Select value={status} onChange={(e) => setStatus(e.target.value)} options={['All statuses', 'Sent', 'Opened', 'Paid', 'Failed', 'Expired']} />} className="adm-payments-section">
-        <Table columns={[
-          { key: 'id', label: 'Link', render: (r) => <span className="mono">{r.id}</span> },
-          { key: 'org', label: 'Organization', render: (r) => <Org id={r.org} /> },
-          { key: 'amount', label: 'Amount', align: 'right' },
-          { key: 'gw', label: 'Gateway' },
-          { key: 'by', label: 'Sent by', render: (r) => (r.by === 'AI agent' ? <Chip tone="acc">AI agent</Chip> : r.by) },
-          { key: 'status', label: 'Status', render: (r) => <Chip tone={stTone[r.status]}>{r.status}</Chip> },
-          { key: 'when', label: '', render: (r) => <span className="muted small">{r.when}</span> },
-        ]} rows={recent} />
-        {recent.length === 0 && <Empty title="No links with this status" />}
+      <Panel title="Latest links" pad={false} actions={<Select value={status} aria-label="Filter by status" onChange={(e) => setUi({ status: e.target.value })} options={['All statuses', 'Sent', 'Opened', 'Paid', 'Failed', 'Expired']} />} className="adm-payments-section">
+        {recent.length === 0 ? <Empty title="No recent links with this status">Pick another status to see the latest links.</Empty> : (
+          <Table columns={[
+            { key: 'id', label: 'Link', render: (r) => <span className="mono">{r.id}</span> },
+            { key: 'org', label: 'Organization', render: (r) => <OrgLink id={r.org} /> },
+            { key: 'amount', label: 'Amount', align: 'right', render: (r) => <span className="ez-mono">{r.amount}</span> },
+            { key: 'gw', label: 'Gateway' },
+            { key: 'by', label: 'Sent by', render: (r) => (r.by === 'AI agent' ? <Chip tone="acc">AI agent</Chip> : r.by) },
+            { key: 'status', label: 'Status', render: (r) => <Chip tone={stTone[r.status]}>{r.status}</Chip> },
+            { key: 'when', label: 'Updated', render: (r) => <span className="muted small">{r.when}</span> },
+          ]} rows={recent} />
+        )}
       </Panel>
     </>
   )
 }
 
 /* ---------- failed & disputed ---------- */
-function Disputes({ toast, confirm }) {
-  const [items, setItems] = useState(ISSUES)
-  const [tab, setTab] = useState('Disputed')
-  const [q, setQ] = useState('')
+function Disputes() {
+  const { issues: items } = usePayments()
+  useOrgs() // re-render when an org changes (names, status)
+  const [ui, setUi] = usePaymentsUi()
+  const { tab, q } = ui
+  const navigate = useNavigate()
   const [openId, setOpenId] = useState(null)
   const [esc, setEsc] = useState(null)
   const [escText, setEscText] = useState('')
+  const [resolving, setResolving] = useState(null)
   const open = items.find((i) => i.id === openId)
   const rows = items.filter((i) => (tab === 'Resolved' ? i.resolved : !i.resolved && i.kind === tab) && `${i.id} ${orgName(i.org)} ${i.gw}`.toLowerCase().includes(q.toLowerCase()))
-  const patch = (id, fn) => setItems((all) => all.map((i) => (i.id === id ? fn(i) : i)))
-  const resolve = (i) => confirm({
-    title: `Mark ${i.id} resolved`, label: 'Mark resolved', reason: true, reasonLabel: 'Resolution note', placeholder: 'For example: evidence submitted, chargeback reversed',
-    body: <>Moves {i.id} ({orgName(i.org)}, {i.amount}) to resolved.</>,
-    onYes: (note) => { patch(i.id, (x) => ({ ...x, resolved: true, timeline: [['Just now', `Resolved by Nadia Karim: ${note}`], ...x.timeline] })); toast(`${i.id} resolved`) },
-  })
+
   const resync = (i) => {
     const ok = i.reason.startsWith('Paid at gateway')
-    patch(i.id, (x) => ({ ...x, ...(ok ? { resolved: true, reason: 'Status synced: paid' } : {}), timeline: [['Just now', ok ? `Re-synced with ${i.gw}: transaction successful, link marked Paid` : `Re-synced with ${i.gw}: status unchanged`], ...x.timeline] }))
-    toast(ok ? `${i.id} synced from ${i.gw}: marked Paid` : `${i.gw} confirms status unchanged`)
+    addIssueEvent(i.id, ok ? `Re-synced with ${i.gw}: transaction successful, link marked Paid` : `Re-synced with ${i.gw}: status unchanged`, ok ? { resolved: true, reason: 'Status synced: paid' } : { synced: nowLabel() })
+    if (ok) logAudit({ action: 'Payment link re-synced', org: i.org, target: i.link, before: { status: 'Opened' }, after: { status: 'Paid' }, detail: `Status read again from ${i.gw}` })
+    toast(ok ? `${i.id} synced from ${i.gw}: marked Paid` : `${i.gw} confirms the status is unchanged`)
   }
+  // The conversation with the org about one item is a support request (Org support, Support inbox).
+  const source = (i) => `${i.kind === 'Disputed' ? 'Dispute' : 'Failed payment'} ${i.id}`
+  const requestOf = (i) => (i.request && findSupportRequest(i.request)) || supportRequestFor(source(i))
+  const openConversation = (i) => {
+    const existing = requestOf(i)
+    if (existing) { navigate(supportHref(existing.id)); return }
+    const owner = findOrg(i.org)?.owner ?? 'the owner'
+    const body = i.kind === 'Disputed'
+      ? `Hi ${owner.split(' ')[0]}, a customer payment of ${i.amount} (payment link ${i.link}, via ${i.gw}) was disputed: ${i.reason}. Evidence is due ${i.due}. You can answer it from your EzyDesk dashboard under Settings, Payments, Disputes, where the chat transcript and the link history are attached. Reply here if you need anything.`
+      : `Hi ${owner.split(' ')[0]}, payment link ${i.link} (${i.amount}, via ${i.gw}) has a problem: ${i.reason}. Reply here if you would like us to look into it with you.`
+    const request = addSupportRequest({ org: i.org, topic: 'Payments', priority: i.kind === 'Disputed' ? 'high' : 'normal', source: source(i), subject: `${source(i)}: ${i.amount} via ${i.gw}`, body })
+    addIssueEvent(i.id, `${owner} emailed about this ${i.kind === 'Disputed' ? 'dispute' : 'payment'} (support request ${request.id})`, { request: request.id })
+    toast(`${owner} emailed; ${request.id} opened in the support inbox`, { label: 'Open', onClick: () => navigate(supportHref(request.id)) })
+  }
+  const [asking, setAsking] = useState(null)
+  // Puts the dispute in the org's own dashboard (Settings, Payments, Disputes) with the transcript and link history attached.
+  const askEvidence = (i) => {
+    const owner = findOrg(i.org)?.owner ?? 'the owner'
+    const where = i.gw === 'Stripe' ? 'their EzyDesk dashboard, where they submit it to Stripe directly' : `their EzyDesk dashboard, with the steps to submit it in their ${i.gw} merchant panel`
+    addIssueEvent(i.id, `${owner} asked to submit evidence in ${where}`, { evidence: { state: 'waiting', askedAt: nowLabel() } })
+    logAudit({ action: 'Dispute evidence requested', org: i.org, target: i.id, detail: `${owner} emailed; the dispute, chat transcript and link history for ${i.link} wait in their dashboard. Due ${i.due}.` })
+    toast(`${owner} asked for evidence. Due ${i.due}.`)
+    setAsking(null)
+  }
+  const escalate = () => {
+    addIssueEvent(esc.id, `Escalated to ${esc.gw} partner support: ${escText.trim()}`, { escalated: nowLabel() })
+    logAudit({ action: 'Escalated to gateway', org: esc.org, target: esc.id, reason: escText.trim(), detail: `Sent to ${esc.gw} partner support from partners@ezydesk.app` })
+    toast(`${esc.id} escalated to ${esc.gw} partner support`)
+    setEsc(null)
+  }
+  const convLabel = (i) => (requestOf(i) ? 'Open conversation' : 'Message org')
+  const convIcon = (i) => (requestOf(i) ? MessageSquare : Mail)
+  const [emptyTitle, emptyText] = q ? ['Nothing matches your search', 'Try a reference, an organization or a gateway.']
+    : { Disputed: ['No open disputes', 'Chargebacks and disputes on payment links show here.'], Failed: ['No failed payments to look at', 'Payments that failed or did not sync show here.'], Resolved: ['Nothing resolved yet', 'Items you resolve or re-sync move here.'] }[tab]
+
   return (
     <>
       <Panel pad={false} className="adm-payments-section">
         <div className="adm-payments-toolbar">
-          <Tabs value={tab} onChange={setTab} className="grow" items={[{ id: 'Disputed', label: 'Disputed' }, { id: 'Failed', label: 'Failed' }, { id: 'Resolved', label: 'Resolved' }]} />
-          <Input icon={Search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search ID, org, gateway" />
+          <Tabs value={tab} onChange={(t) => setUi({ tab: t })} className="grow" items={[{ id: 'Disputed', label: 'Disputed' }, { id: 'Failed', label: 'Failed' }, { id: 'Resolved', label: 'Resolved' }]} />
+          <Input icon={Search} value={q} onChange={(e) => setUi({ q: e.target.value })} placeholder="Search reference, org, gateway" aria-label="Search reference, organization or gateway" />
         </div>
-        <Table onRowClick={(r) => setOpenId(r.id)} columns={[
-          { key: 'id', label: 'Reference', render: (r) => <span className="mono">{r.id}</span> },
-          { key: 'org', label: 'Organization', render: (r) => <Org id={r.org} /> },
-          { key: 'gw', label: 'Gateway' },
-          { key: 'amount', label: 'Amount', align: 'right', render: (r) => <b style={{ fontWeight: 500 }}>{r.amount}</b> },
-          { key: 'reason', label: 'Reason', render: (r) => <span className="small">{r.reason}</span> },
-          { key: 'due', label: 'Opened', render: (r) => <span className="small"><span className="muted">{r.opened}</span>{r.due && !r.resolved && <><br /><span style={{ color: 'var(--warn)' }}>{r.due}</span></>}</span> },
-          { key: 'act', label: '', align: 'right', render: (r) => !r.resolved && (
-            <div className="row" style={{ justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
-              {r.kind === 'Failed' ? <Button size="sm" icon={RefreshCw} onClick={() => resync(r)}>Re-sync</Button> : <Button size="sm" icon={Mail} onClick={() => toast(`${orgName(r.org)} owner asked to submit evidence`)}>Notify org</Button>}
-              <Button size="sm" variant="ghost" onClick={() => resolve(r)}>Resolve</Button>
-            </div>
-          ) },
-        ]} rows={rows} />
-        {rows.length === 0 && <Empty icon={CircleCheck} title={tab === 'Resolved' ? 'Nothing resolved yet' : 'All clear'}>{tab === 'Resolved' ? 'Resolved items show here.' : 'No open items in this list.'}</Empty>}
+        {rows.length === 0 ? <Empty icon={CircleCheck} title={emptyTitle}>{emptyText}</Empty> : (
+          <Table onRowClick={(r) => setOpenId(r.id)} columns={[
+            { key: 'id', label: 'Reference', render: (r) => <span className="mono">{r.id}</span> },
+            { key: 'org', label: 'Organization', render: (r) => <OrgLink id={r.org} /> },
+            { key: 'gw', label: 'Gateway' },
+            { key: 'amount', label: 'Amount', align: 'right', render: (r) => <span className="ez-mono">{r.amount}</span> },
+            { key: 'reason', label: 'Reason', render: (r) => <span className="small">{r.reason}</span> },
+            { key: 'opened', label: 'Opened', render: (r) => <span className="small muted">{r.opened}</span> },
+            ...(tab === 'Failed' ? [] : [{ key: 'due', label: 'Evidence', render: (r) => (r.due ? (r.resolved ? <span className="small muted">Due {r.due}</span> : <Chip tone={evidenceStatus(r).tone}>{evidenceStatus(r).label}</Chip>) : <span className="muted">–</span>) }]),
+            { key: 'act', label: '', align: 'right', render: (r) => !r.resolved && (
+              <div className="row adm-payments-rowact" onClick={(e) => e.stopPropagation()}>
+                {r.kind === 'Failed' ? <Button size="sm" icon={RefreshCw} onClick={() => resync(r)}>Re-sync</Button>
+                  : !r.evidence ? <Button size="sm" icon={FileText} onClick={() => setAsking(r)}>Ask for evidence</Button> : null}
+                <Button size="sm" variant="ghost" onClick={() => setResolving(r)}>Resolve</Button>
+              </div>
+            ) },
+          ]} rows={rows} />
+        )}
       </Panel>
+
       <Drawer open={!!open} onClose={() => setOpenId(null)} title={open?.id}
         footer={open && !open.resolved && <>
-          <Button icon={Flag} style={{ marginRight: 'auto' }} onClick={() => { setEsc(open); setEscText('') }}>Escalate to {open.gw}</Button>
+          {!open.escalated && <Button icon={Flag} style={{ marginRight: 'auto' }} onClick={() => { setEsc(open); setEscText('') }}>Escalate to {open.gw}</Button>}
           {open.kind === 'Failed' && <Button icon={RefreshCw} onClick={() => resync(open)}>Re-sync</Button>}
-          <Button variant="primary" onClick={() => resolve(open)}>Mark resolved</Button>
+          <Button variant="primary" onClick={() => setResolving(open)}>Mark resolved</Button>
         </>}>
         {open && (
-          <div className="stack" style={{ gap: 16 }}>
-            <div className="row"><Chip tone={open.resolved ? 'ok' : open.kind === 'Disputed' ? 'warn' : 'bad'}>{open.resolved ? 'Resolved' : open.kind}</Chip><b style={{ fontSize: 18 }}>{open.amount}</b><span className="muted">via {open.gw}</span></div>
+          <div className="stack adm-payments-drawer">
+            <div className="row wrap">
+              <Chip tone={open.resolved ? 'ok' : open.kind === 'Disputed' ? 'warn' : 'bad'}>{open.resolved ? 'Resolved' : open.kind}</Chip>
+              {open.escalated && !open.resolved && <Chip tone="info">Escalated to {open.gw}</Chip>}
+              <b className="adm-payments-amount">{open.amount}</b><span className="muted">via {open.gw}</span>
+            </div>
             <dl className="adm-payments-kv">
-              <dt>Organization</dt><dd><Org id={open.org} /></dd>
-              <dt>Payment link</dt><dd className="row"><span className="mono">{open.link}</span><Button size="sm" variant="ghost" iconOnly icon={ExternalLink} aria-label="Open conversation" title="Open conversation (impersonation, logged)" onClick={() => toast('Opening conversation requires impersonation; request sent to org owner')} /></dd>
-              <dt>Customer</dt><dd className="mono">{open.customer}</dd>
+              <dt>Organization</dt><dd><OrgLink id={open.org} /></dd>
+              <dt>Payment link</dt><dd className="mono">{open.link}</dd>
+              <dt>Their customer</dt><dd className="mono">{open.customer}</dd>
               <dt>Reason</dt><dd>{open.reason}</dd>
-              {open.due && <><dt>Deadline</dt><dd style={{ color: 'var(--warn)' }}>{open.due}</dd></>}
+              {open.due && <><dt>Evidence</dt><dd>{open.resolved ? `Due ${open.due}` : <Chip tone={evidenceStatus(open).tone}>{evidenceStatus(open).label}</Chip>}{open.evidence?.askedAt && <span className="muted small"> · asked {open.evidence.askedAt}</span>}</dd></>}
             </dl>
-            <div className="adm-payments-note">The org owns the merchant account, so evidence is submitted by them in the {open.gw} dashboard. EzyDesk can provide the chat transcript and link history on request.</div>
-            <div><h3 style={{ fontSize: 13.5, marginBottom: 8 }}>Timeline</h3><div className="adm-payments-timeline">{open.timeline.map(([w, t], i) => <div key={i}><small>{w}</small>{t}</div>)}</div></div>
-            {!open.resolved && <div className="row wrap"><Button size="sm" icon={Mail} onClick={() => toast(`Transcript and link history sent to ${orgName(open.org)} owner`)}>Send evidence pack to org</Button><Button size="sm" variant="ghost" icon={Ban} onClick={() => confirm({ title: 'Block this customer from payment links', label: 'Block', danger: true, body: <>{open.customer} cannot open payment links from {orgName(open.org)}. The org can lift this.</>, onYes: () => toast('Customer blocked for this org') })}>Block customer</Button></div>}
+            <div className="adm-payments-note">{open.kind === 'Disputed'
+              ? <>The organization owns the merchant account and the customer, so it answers the dispute. Asking for evidence puts the dispute in its EzyDesk dashboard with the chat transcript and link history attached{open.gw === 'Stripe' ? '; it submits to Stripe from there' : `, with the steps to submit in its ${open.gw} merchant panel`}. To read the chat yourself, impersonate the organization with a reason.</>
+              : <>The organization owns the merchant account and the customer. To read the chat itself, open the organization and impersonate it with a reason.</>}</div>
+            {!open.resolved && (
+              <div className="row wrap">
+                {open.kind === 'Disputed' && !open.evidence && <Button size="sm" icon={FileText} onClick={() => setAsking(open)}>Ask for evidence</Button>}
+                <Button size="sm" variant="ghost" icon={convIcon(open)} onClick={() => openConversation(open)}>{convLabel(open)}</Button>
+              </div>
+            )}
+            <div><h3 className="ez-section-title adm-payments-h">Timeline</h3><div className="adm-payments-timeline">{open.timeline.map(([w, t], i) => <div key={i}><small>{w}</small>{t}</div>)}</div></div>
           </div>
         )}
       </Drawer>
-      <div className="adm-payments-layer"><Modal open={!!esc} onClose={() => setEsc(null)} title={esc ? `Escalate ${esc.id} to ${esc.gw}` : ''} width={500}
-        footer={<><Button onClick={() => setEsc(null)}>Cancel</Button><Button variant="primary" disabled={!escText.trim()} onClick={() => { patch(esc.id, (x) => ({ ...x, timeline: [['Just now', `Escalated to ${x.gw} partner support: ${escText.trim()}`], ...x.timeline] })); setEsc(null); toast(`Escalated to ${esc.gw} partner support`) }}>Send escalation</Button></>}>
-        <Field label="Message to gateway support" hint="Sent from partners@ezydesk.app with the transaction reference attached."><Textarea value={escText} onChange={(e) => setEscText(e.target.value)} placeholder="Describe what you need from the gateway" /></Field>
-      </Modal></div>
+
+      <ConfirmModal open={!!resolving} onClose={() => setResolving(null)} title={`Mark ${resolving?.id} resolved?`} confirmLabel="Mark resolved"
+        reasonLabel="Resolution note (saved to the audit log)" reasonPlaceholder="For example: evidence submitted, chargeback reversed"
+        body={resolving && <>Moves {resolving.id} ({orgName(resolving.org)}, {resolving.amount}) to Resolved.</>}
+        onConfirm={(note) => {
+          addIssueEvent(resolving.id, `Resolved by Nadia Karim: ${note}`, { resolved: true })
+          logAudit({ action: 'Payment issue resolved', org: resolving.org, target: resolving.id, reason: note, before: { status: resolving.kind }, after: { status: 'Resolved' } })
+          toast(`${resolving.id} resolved`)
+          setResolving(null)
+        }} />
+
+      <ConfirmModal open={!!asking} onClose={() => setAsking(null)} reason={false} title={asking ? `Ask ${orgName(asking.org)} for evidence?` : ''} confirmLabel="Ask for evidence"
+        body={asking && <>{findOrg(asking.org)?.owner ?? 'The owner'} is emailed, and {asking.id} ({asking.amount}, {asking.reason.toLowerCase()}) waits in their EzyDesk dashboard under Settings, Payments, Disputes with the chat transcript and payment link history attached. Evidence is due <b>{asking.due}</b>.</>}
+        onConfirm={() => askEvidence(asking)} />
+
+      <Modal open={!!esc} onClose={() => setEsc(null)} title={esc ? `Escalate ${esc.id} to ${esc.gw}` : ''} width={500}
+        footer={<><Button onClick={() => setEsc(null)}>Cancel</Button><Button variant="primary" disabled={escText.trim().length < 4} onClick={escalate}>Send escalation</Button></>}>
+        <Field label="Message to gateway support" hint="Sent from partners@ezydesk.app with the transaction reference. Saved to the audit log."><Textarea value={escText} onChange={(e) => setEscText(e.target.value)} placeholder="Describe what you need from the gateway" /></Field>
+      </Modal>
     </>
   )
 }
 
 const VIEWS = { gateways: Gateways, links: Links, disputes: Disputes }
 const HEAD = {
-  gateways: ['Payment gateways', 'Gateways orgs can connect for payment links in chat'],
-  links: ['Payment links activity', 'Links sent by agents and AI agents across all orgs'],
-  disputes: ['Failed & disputed', 'Payments that need a look from the platform team'],
+  gateways: ['Org payment gateways', 'Gateways organizations connect to take payments from their own customers through payment links. This is not EzyDesk billing.'],
+  links: ['Payment links activity', 'Payment links organizations sent to their own customers, across all organizations'],
+  disputes: ['Failed and disputed payments', 'Payments from customers to organizations that failed, did not sync or were disputed'],
 }
 
 export default function Page({ page }) {
-  const [toastNode, toast] = useToast()
-  const [c, confirm] = useState(null)
   const View = VIEWS[page] ?? Gateways
   const [t, s] = HEAD[page] ?? HEAD.gateways
   return (
     <>
       <PageHeader title={t} subtitle={s} />
-      <View toast={toast} confirm={confirm} />
-      <div className="adm-payments-layer"><Confirm key={c?.title} c={c} onClose={() => confirm(null)} /></div>
-      {toastNode}
+      <View />
     </>
   )
 }

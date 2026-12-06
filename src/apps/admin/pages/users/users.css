@@ -12,3 +12,4 @@
 .adm-users-note { padding: var(--space-2-5) var(--space-3); border-radius: var(--radius-lg); background: var(--color-danger-subtle); }
 .adm-users-link { text-align: left; }
 .adm-users-link:hover b { text-decoration: underline; }
+.adm-users-note-foot { margin-top: var(--space-2-5); }

@@ -1,40 +1,135 @@
+// AI & MCP for EzyDesk staff.
+//   credits  platform AI credit usage, and per organization: included, added, used, own API key; staff grant credits
+//   keys     the Anthropic or OpenAI keys organizations added to run built-in AI on their own account
+//   mcp      the EzyDesk MCP server people connect their own Claude, ChatGPT or Codex app to (separate from credits)
+//   safety   what AI was stopped from doing, approval-mode changes and abuse signals
+// EzyDesk's built-in AI runs on AI credits (one credit = one AI action) or on the organization's own API key.
+// A person's own AI app connected through MCP runs on their own subscription and powers nothing inside EzyDesk.
 import './ai.css'
-import { useEffect, useState } from 'react'
-import { CircleCheck, Search, KeyRound, Ban, Mail, RefreshCw, Gauge, Undo2, ShieldAlert } from 'lucide-react'
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { CircleCheck, Search, KeyRound, Ban, Mail, RefreshCw, Gauge, ShieldAlert, MoreHorizontal, Sparkles, Info } from 'lucide-react'
 import {
-  PageHeader, Button, Chip, Dot, Panel, KpiRow, Table, Tabs, Input, Select, Field, Textarea, Modal, Empty,
+  PageHeader, Button, Chip, Dot, Panel, KpiRow, Table, Tabs, Input, Field, Empty, Alert, Menu, MenuItem, Switch,
 } from '../../../../components/ui'
-import { ORGS, orgById } from '../../data'
+import { OrgLink, ConfirmModal, Meter, SelectV, useOrgs, fmt } from '../../admin-kit'
+import { toast, toastUndo } from '../../Shell'
+import { createStore, useStore } from '../../../../pages/settings/toast'
+import { getAi } from '../../../../data/aiCredits'
+import { useLimits, useCreditGrants, creditsOf, platformAi, useSubs, planById, findOrg, logAudit } from '../../store'
+import { GrantCreditsDialog, aiSourceText } from '../billing/kit'
 
-/* ---------- helpers ---------- */
-const fmt = (n) => Math.round(n).toLocaleString('en-US')
-const initials = (n) => n.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
-const orgName = (id) => orgById(id)?.name ?? id
-function Org({ id, sub }) {
-  const name = orgName(id)
-  return <span className="adm-ai-org"><span className="adm-ai-logo">{initials(name)}</span><span><span className="truncate">{name}</span>{sub && <span className="muted xs">{sub}</span>}</span></span>
-}
-function useToast() {
-  const [msg, setMsg] = useState(null)
-  useEffect(() => { if (!msg) return undefined; const t = setTimeout(() => setMsg(null), 2800); return () => clearTimeout(t) }, [msg])
-  return [msg ? <div className="adm-ai-toast" role="status"><CircleCheck />{msg}</div> : null, setMsg]
-}
-function Confirm({ c, onClose }) {
-  const [reason, setReason] = useState('')
-  if (!c) return null
+const orgName = (id) => findOrg(id)?.name ?? id
+
+/* ================= AI credits ================= */
+function Credits() {
+  const navigate = useNavigate()
+  const [orgs] = useOrgs()
+  const limits = useLimits()
+  const grants = useCreditGrants()
+  const subs = useSubs()
+  const [q, setQ] = useState('')
+  const [sort, setSort] = useState('left')
+  const [granting, setGranting] = useState(null)
+  const p = platformAi(grants)
+  const pool = p.included + p.added
+  const rows = orgs.filter((o) => o.status !== 'deletion').map((o) => ({ ...o, c: creditsOf(o, limits, grants) }))
+    .filter((o) => !q || o.name.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => (sort === 'used' ? b.c.used - a.c.used : sort === 'name' ? a.name.localeCompare(b.name)
+      : (a.c.ownKey ? 1 : 0) - (b.c.ownKey ? 1 : 0) || (b.c.used / (b.c.included + b.c.added || 1)) - (a.c.used / (a.c.included + a.c.added || 1))))
   return (
-    <Modal open onClose={onClose} title={c.title} width={470}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant={c.danger ? 'danger' : 'primary'} disabled={c.reason && !reason.trim()} onClick={() => { c.onYes(reason.trim()); onClose() }}>{c.label}</Button></>}>
-      <div className="stack">
-        <div style={{ fontSize: 13.5 }}>{c.body}</div>
-        {c.reason && <Field label={c.reasonLabel ?? 'Reason'}><Textarea value={reason} onChange={(e) => setReason(e.target.value)} style={{ minHeight: 70 }} placeholder="Shown in the audit log" /></Field>}
-      </div>
-    </Modal>
+    <>
+      <KpiRow items={[
+        { label: 'Credits used this month', value: fmt(p.used) },
+        { label: 'Included in plans', value: fmt(p.included) },
+        { label: 'Added (bought or granted)', value: fmt(p.added) },
+        { label: 'Organizations on their own key', value: p.ownKeyOrgs },
+      ]} />
+      <Panel title="Platform usage against credits · 1–17 November" className="adm-ai-section">
+        <Meter used={p.used} limit={pool} />
+        <p className="ez-meta adm-ai-gap">All 128 organizations. Organizations on their own Anthropic or OpenAI key ran another {fmt(p.ownKeyActions)} AI actions without using credits. MCP tool calls from people's own AI apps do not use credits. Credits reset on 1 Dec.</p>
+      </Panel>
+      <Panel pad={false} className="adm-ai-section">
+        <div className="adm-ai-toolbar">
+          <Input icon={Search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search organization" aria-label="Search organization" />
+          <SelectV value={sort} onChange={setSort} aria-label="Sort" options={[{ value: 'left', label: 'Closest to running out' }, { value: 'used', label: 'Most used' }, { value: 'name', label: 'Name' }]} />
+          <span className="grow" /><span className="small muted">10 demo organizations of 128</span>
+        </div>
+        {rows.length === 0 ? <Empty title="No organizations match">Try another name.</Empty> : (
+          <Table rows={rows} onRowClick={(o) => navigate(`/orgs/all?org=${o.id}&tab=billing`)} columns={[
+            { key: 'name', label: 'Organization', render: (o) => <OrgLink id={o.id} /> },
+            { key: 'plan', label: 'Plan', render: (o) => <span className="small">{o.status === 'trial' ? 'Trial' : planById(subs[o.id]?.plan).name}</span> },
+            { key: 'src', label: 'Runs on', render: (o) => <span className="small">{aiSourceText(o.c)}</span> },
+            { key: 'inc', label: 'Included', align: 'right', render: (o) => <span className="ez-mono">{fmt(o.c.included)}</span> },
+            { key: 'add', label: 'Added', align: 'right', render: (o) => <span className="ez-mono">{o.c.added ? fmt(o.c.added) : '–'}</span> },
+            { key: 'used', label: 'Used this month', width: 190, render: (o) => (o.c.ownKey ? <span className="small muted">{fmt(o.c.actions)} actions on own key</span> : <Meter compact used={o.c.used} limit={o.c.included + o.c.added} />) },
+            { key: 'x', label: '', align: 'right', render: (o) => (
+              <span onClick={(e) => e.stopPropagation()}>
+                <Menu align="right" width={200} trigger={<Button size="sm" variant="ghost" iconOnly icon={MoreHorizontal} aria-label={`Actions for ${o.name}`} />}>
+                  <MenuItem icon={Sparkles} onClick={() => setGranting(o)}>Grant credits…</MenuItem>
+                </Menu>
+              </span>
+            ) },
+          ]} />
+        )}
+      </Panel>
+      <p className="ez-meta">Every plan includes AI credits each month (Starter 500, Growth 3,000, Business 10,000); change them in Limits & quotas, Plan limits. One credit is one AI action: a reply draft, a summary, an Ask AI answer or an AI agent step.</p>
+      <GrantCreditsDialog org={granting} onClose={() => setGranting(null)} />
+    </>
   )
 }
-const Toggle = ({ on, onChange, label }) => <button role="switch" aria-checked={on} aria-label={label} className={`switch${on ? ' on' : ''}`} onClick={(e) => { e.stopPropagation(); onChange(!on) }} />
 
-/* ---------- MCP server ---------- */
+/* ================= org API keys ================= */
+const ACME_KEY = getAi().ownKey
+const keysStore = createStore([
+  { id: 'k2', org: 'shikho', provider: 'Anthropic', label: 'Support agent', mask: 'sk-ant-api03-…71cd', status: 'In use', last: '5 min ago', by: 'Tahmina Akter', created: '14 Oct 2025' },
+  { id: 'k4', org: 'hoshi', provider: 'OpenAI', label: 'Hoshi assistants', mask: 'sk-proj-…e83f', status: 'In use', last: '1 min ago', by: 'Yuki Tanaka', created: '29 Jan 2026' },
+  { id: 'k3', org: 'acme', provider: ACME_KEY.provider, label: 'Acme AI', mask: `sk-ant-api03-…${ACME_KEY.tail}`, status: 'Not in use', last: '2 Nov', by: 'Arif Sarkar', created: '20 Feb 2026', note: 'Saved; the workspace uses AI credits' },
+  { id: 'k5', org: 'northwind', provider: 'OpenAI', label: 'Main', mask: 'sk-proj-…2a10', status: 'Invalid', last: '6 days ago', by: 'Sam Patel', created: '9 May 2026', note: '401 from OpenAI since 11 Nov; back on AI credits' },
+  { id: 'k6', org: 'lopez', provider: 'OpenAI', label: 'Agency key', mask: 'sk-proj-…c771', status: 'Revoked', last: '19 days ago', by: 'Farhan Hossain', created: '20 Jun 2026', note: 'Revoked during suspension' },
+])
+const KEY_TONE = { 'In use': 'ok', 'Not in use': undefined, Invalid: 'warn', Revoked: undefined }
+function Keys() {
+  const [keys, setKeys] = useStore(keysStore)
+  const [f, setF] = useState('all')
+  const [revoke, setRevoke] = useState(null)
+  const rows = keys.filter((k) => f === 'all' || k.status === f)
+  return (
+    <>
+      <Alert icon={KeyRound} className="adm-ai-section">Keys are encrypted at rest and never shown in full, including to EzyDesk staff. An organization on its own key does not use AI credits. Revoking removes the key from EzyDesk only; the organization should also rotate it with the provider.</Alert>
+      <Panel pad={false} className="adm-ai-section">
+        <div className="adm-ai-toolbar">
+          <Tabs value={f} onChange={setF} className="grow" items={[{ id: 'all', label: 'All' }, ...['In use', 'Not in use', 'Invalid', 'Revoked'].map((s) => ({ id: s, label: s }))]} />
+        </div>
+        {rows.length === 0 ? <Empty icon={KeyRound} title="No keys here">Keys organizations add in AI settings show here.</Empty> : (
+          <Table rows={rows} columns={[
+            { key: 'org', label: 'Organization', render: (k) => <OrgLink id={k.org} /> },
+            { key: 'provider', label: 'Provider' },
+            { key: 'mask', label: 'Key', render: (k) => <span className="ez-mono small">{k.mask}</span> },
+            { key: 'status', label: 'Status', render: (k) => <span title={k.note}><Chip tone={KEY_TONE[k.status]}>{k.status}</Chip></span> },
+            { key: 'last', label: 'Last used', render: (k) => <span className="small muted adm-kit-nowrap">{k.last}</span> },
+            { key: 'by', label: 'Added by', render: (k) => <span className="small">{k.by}</span> },
+            { key: 'act', label: '', align: 'right', render: (k) => k.status !== 'Revoked' && (
+              <Menu align="right" width={200} trigger={<Button size="sm" variant="ghost" iconOnly icon={MoreHorizontal} aria-label={`Actions for ${orgName(k.org)} key`} />}>
+                {k.status === 'Invalid' && <MenuItem icon={Mail} onClick={() => { logAudit({ action: 'Owner notified', org: k.org, target: `${k.provider} key ${k.mask}`, detail: 'Asked to replace an invalid key' }); toast(`${findOrg(k.org)?.owner} asked to replace the key`) }}>Ask owner to replace</MenuItem>}
+                <MenuItem icon={Ban} onClick={() => setRevoke(k)}>Revoke key…</MenuItem>
+              </Menu>
+            ) },
+          ]} />
+        )}
+      </Panel>
+      <ConfirmModal open={!!revoke} onClose={() => setRevoke(null)} danger title="Revoke API key" confirmLabel="Revoke key"
+        body={revoke && <>{revoke.status === 'In use' ? <>Built-in AI at <b>{orgName(revoke.org)}</b> switches to the organization's AI credits until a new key is added.</> : <>The key is removed from {orgName(revoke.org)}.</>} MCP connections are not affected. The owner is emailed.</>}
+        onConfirm={(r) => {
+          setKeys((all) => all.map((x) => (x.id === revoke.id ? { ...x, status: 'Revoked', note: `Revoked by EzyDesk staff: ${r}` } : x)))
+          logAudit({ action: 'API key revoked', org: revoke.org, target: `${revoke.provider} key ${revoke.mask}`, reason: r, before: { status: revoke.status }, after: { status: 'revoked' } })
+          toast(`Key for ${orgName(revoke.org)} revoked`); setRevoke(null)
+        }} />
+    </>
+  )
+}
+
+/* ================= MCP server ================= */
 const TOOLS = [
   { id: 'conversations.search', scope: 'inbox:read', kind: 'Read', approval: 'Never', calls: 21400, on: true },
   { id: 'conversations.reply', scope: 'inbox:write', kind: 'Write', approval: 'Org setting', calls: 9800, on: true },
@@ -54,261 +149,188 @@ const CLIENTS = [
   { id: 'codex', name: 'Codex', conns: 57, orgs: 19, calls: 6300, err: '0.3%', on: true },
   { id: 'other', name: 'Other MCP clients', conns: 22, orgs: 9, calls: 1120, err: '1.8%', on: true },
 ]
-const LIMIT_FIELDS = [
-  ['org', 'Requests per minute per org', 600], ['conn', 'Requests per minute per connection', 120], ['write', 'Write actions per hour per org', 500], ['burst', 'Burst allowance', 50],
-]
+const LIMIT_FIELDS = [['org', 'Requests per minute per org', 600], ['conn', 'Requests per minute per connection', 120], ['write', 'Write actions per hour per org', 500], ['burst', 'Burst allowance', 50]]
+const mcpStore = createStore({ tools: TOOLS, clients: CLIENTS, limits: Object.fromEntries(LIMIT_FIELDS.map(([k, , v]) => [k, v])) })
 
-function Mcp({ toast, confirm }) {
-  const [tools, setTools] = useState(TOOLS)
-  const [clients, setClients] = useState(CLIENTS)
-  const [saved, setSaved] = useState(Object.fromEntries(LIMIT_FIELDS.map(([k, , v]) => [k, v])))
-  const [limits, setLimits] = useState(saved)
-  const dirty = LIMIT_FIELDS.some(([k]) => String(limits[k]) !== String(saved[k]))
-  const setTool = (t, on) => {
-    const apply = () => { setTools((all) => all.map((x) => (x.id === t.id ? { ...x, on } : x))); toast(`${t.id} ${on ? 'exposed' : 'hidden'} for all orgs`) }
-    if (on) return apply()
-    return confirm({ title: `Hide ${t.id}`, label: 'Hide tool', danger: true, reason: true, body: <>Connected AI clients stop seeing this tool on their next tools/list call. Agents relying on it will tell users it is unavailable. {fmt(t.calls)} calls in the last 24 h.</>, onYes: apply })
-  }
+function Mcp() {
+  const [st, setSt] = useStore(mcpStore)
+  const [draft, setDraft] = useState(st.limits)
+  const [ask, setAsk] = useState(null) // { kind: 'tool' | 'client' | 'limits', item }
+  const dirty = LIMIT_FIELDS.some(([k]) => String(draft[k]) !== String(st.limits[k]))
+  const setTool = (id, on) => setSt((s) => ({ ...s, tools: s.tools.map((x) => (x.id === id ? { ...x, on } : x)) }))
+  const setClient = (id, on) => setSt((s) => ({ ...s, clients: s.clients.map((x) => (x.id === id ? { ...x, on } : x)) }))
+  const it = ask?.item
   return (
     <>
+      <Alert icon={Info} className="adm-ai-section">People connect their own Claude, ChatGPT or Codex app to EzyDesk through this server. Those apps run on the person's own AI subscription: they do not use AI credits and do not power anything inside EzyDesk's own screens.</Alert>
       <KpiRow items={[
         { label: 'Status', value: 'Operational' },
-        { label: 'Active connections', value: fmt(clients.filter((c) => c.on).reduce((a, c) => a + c.conns, 0)) },
+        { label: 'Active connections', value: fmt(st.clients.filter((c) => c.on).reduce((a, c) => a + c.conns, 0)) },
         { label: 'Tool calls 24h', value: '68,520' },
         { label: 'p95 latency', value: '310 ms' },
         { label: 'Error rate', value: '0.5%' },
       ]} />
       <div className="grid g2 adm-ai-section">
-        <Panel title="Server" actions={<Button size="sm" icon={RefreshCw} onClick={() => toast('Health check passed: 11 tools listed in 84 ms')}>Health check</Button>}>
+        <Panel title="Server" actions={<Button size="sm" variant="ghost" icon={RefreshCw} onClick={() => toast('Health check passed: 11 tools listed in 84 ms')}>Run health check</Button>}>
           <dl className="adm-ai-kv">
-            <dt>Endpoint</dt><dd className="mono">https://mcp.ezydesk.app/v1</dd>
+            <dt>Endpoint</dt><dd className="ez-mono">https://mcp.ezydesk.app/v1</dd>
             <dt>Version</dt><dd>1.8.3 <span className="muted">· deployed 13 Nov 2026</span></dd>
             <dt>Protocol</dt><dd>MCP 2025-06-18 · Streamable HTTP</dd>
             <dt>Auth</dt><dd>OAuth 2.1 per user, scoped to one org; tokens expire after 30 days idle</dd>
-            <dt>Uptime 30d</dt><dd>99.97%</dd>
+            <dt>Uptime 30d</dt><dd>99.95%</dd>
           </dl>
         </Panel>
-        <Panel title="Rate limits" actions={dirty && <Button size="sm" variant="ghost" onClick={() => setLimits(saved)}>Discard</Button>}>
+        <Panel title="Rate limits" actions={dirty && <Button size="sm" variant="ghost" onClick={() => setDraft(st.limits)}>Discard</Button>}>
           <div className="adm-ai-limits">
-            {LIMIT_FIELDS.map(([k, l]) => <Field key={k} label={l}><Input type="number" min="1" value={limits[k]} onChange={(e) => setLimits({ ...limits, [k]: e.target.value })} /></Field>)}
+            {LIMIT_FIELDS.map(([k, l]) => <Field key={k} label={l}><Input type="number" min="1" value={draft[k]} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} /></Field>)}
           </div>
-          <div className="row" style={{ marginTop: 12 }}>
-            <span className="muted small grow">Org-level overrides live in Limits & quotas. Exceeding returns HTTP 429 with retry-after.</span>
-            <Button variant="primary" icon={Gauge} disabled={!dirty} onClick={() => confirm({ title: 'Apply new rate limits', label: 'Apply', body: 'New limits apply to every org without an override within one minute.', onYes: () => { setSaved(limits); toast('Rate limits updated') } })}>Save limits</Button>
+          <div className="row adm-ai-gap">
+            <span className="muted small grow">Going over returns HTTP 429 with retry-after.</span>
+            <Button variant="primary" icon={Gauge} disabled={!dirty} onClick={() => setAsk({ kind: 'limits' })}>Save limits</Button>
           </div>
         </Panel>
       </div>
       <div className="adm-ai-clients">
-        {clients.map((c) => (
+        {st.clients.map((c) => (
           <div key={c.id} className="adm-ai-client">
-            <div className="row"><h4 className="grow">{c.name}</h4><Toggle on={c.on} label={`Allow ${c.name}`} onChange={(on) => (on
-              ? (setClients((all) => all.map((x) => (x.id === c.id ? { ...x, on } : x))), toast(`${c.name} connections allowed`))
-              : confirm({ title: `Block ${c.name}`, label: 'Block client', danger: true, reason: true, body: <>{c.conns} active connections across {c.orgs} orgs are disconnected and new {c.name} connections are refused.</>, onYes: () => { setClients((all) => all.map((x) => (x.id === c.id ? { ...x, on: false } : x))); toast(`${c.name} blocked`) } }))} /></div>
+            <div className="row"><h4 className="grow">{c.name}</h4><Switch on={c.on} label={`Allow ${c.name}`} onChange={(on) => (on ? (setClient(c.id, true), logAudit({ action: 'MCP client allowed', target: c.name }), toast(`${c.name} connections allowed`)) : setAsk({ kind: 'client', item: c }))} /></div>
             <div className="row small">{c.on ? <><Dot tone="ok" />Allowed</> : <><Dot tone="bad" />Blocked</>}</div>
             <div className="meta">
-              <div><small>Connections</small>{c.on ? c.conns : 0}</div><div><small>Orgs</small>{c.on ? c.orgs : 0}</div>
-              <div><small>Calls 24h</small>{fmt(c.calls)}</div><div><small>Errors</small>{c.err}</div>
+              <div><small>Connections</small><span className="ez-mono">{c.on ? c.conns : 0}</span></div><div><small>Orgs</small><span className="ez-mono">{c.on ? c.orgs : 0}</span></div>
+              <div><small>Calls 24h</small><span className="ez-mono">{fmt(c.calls)}</span></div><div><small>Errors</small><span className="ez-mono">{c.err}</span></div>
             </div>
           </div>
         ))}
       </div>
+      <p className="ez-meta adm-ai-section">Clients are told apart by their registered OAuth client ID, so "Other MCP clients" can only be blocked as a group.</p>
       <Panel title="Tools exposed" pad={false} className="adm-ai-section">
-        <Table columns={[
-          { key: 'id', label: 'Tool', render: (t) => <span className="mono" style={{ opacity: t.on ? 1 : 0.55 }}>{t.id}</span> },
-          { key: 'scope', label: 'Scope', render: (t) => <span className="mono muted">{t.scope}</span> },
+        <Table rows={st.tools} columns={[
+          { key: 'id', label: 'Tool', render: (t) => <span className={t.on ? 'ez-mono' : 'ez-mono muted'}>{t.id}</span> },
+          { key: 'scope', label: 'Scope', render: (t) => <span className="ez-mono muted">{t.scope}</span> },
           { key: 'kind', label: 'Type', render: (t) => <Chip tone={t.kind === 'Write' ? 'warn' : undefined}>{t.kind}</Chip> },
           { key: 'approval', label: 'Human approval', render: (t) => <span className="small">{t.approval === 'Always' ? 'Always required' : t.approval === 'Never' ? 'Not needed' : "Org's approval mode"}</span> },
-          { key: 'calls', label: 'Calls 24h', align: 'right', render: (t) => fmt(t.calls) },
-          { key: 'on', label: 'Exposed', align: 'right', render: (t) => <Toggle on={t.on} label={`Expose ${t.id}`} onChange={(on) => setTool(t, on)} /> },
-        ]} rows={tools} />
+          { key: 'calls', label: 'Calls 24h', align: 'right', render: (t) => <span className="ez-mono">{fmt(t.calls)}</span> },
+          { key: 'on', label: 'Exposed', align: 'right', render: (t) => <Switch on={t.on} label={`Expose ${t.id}`} onChange={(on) => (on ? (setTool(t.id, true), logAudit({ action: 'MCP tool exposed', target: t.id }), toast(`${t.id} exposed for all orgs`)) : setAsk({ kind: 'tool', item: t }))} /> },
+        ]} />
       </Panel>
+      <ConfirmModal open={ask?.kind === 'tool'} onClose={() => setAsk(null)} danger title={it ? `Hide ${it.id}` : ''} confirmLabel="Hide tool"
+        body={it && <>Connected AI apps stop seeing this tool on their next tools/list call; agents relying on it tell people it is unavailable. {fmt(it.calls)} calls in the last 24 hours.</>}
+        onConfirm={(r) => { setTool(it.id, false); logAudit({ action: 'MCP tool hidden', target: it.id, reason: r }); toastUndo(`${it.id} hidden for all orgs`, () => setTool(it.id, true)); setAsk(null) }} />
+      <ConfirmModal open={ask?.kind === 'client'} onClose={() => setAsk(null)} danger title={it ? `Block ${it.name}` : ''} confirmLabel="Block client"
+        body={it && <>{it.conns} active connections across {it.orgs} orgs are disconnected and new {it.name} connections are refused. Built-in AI in EzyDesk is not affected.</>}
+        onConfirm={(r) => { setClient(it.id, false); logAudit({ action: 'MCP client blocked', target: it.name, reason: r }); toast(`${it.name} blocked`); setAsk(null) }} />
+      <ConfirmModal open={ask?.kind === 'limits'} onClose={() => setAsk(null)} title="Apply new rate limits" confirmLabel="Save limits"
+        body="New limits apply to every org within one minute."
+        onConfirm={(r) => {
+          const keys = LIMIT_FIELDS.map(([k]) => k).filter((k) => String(draft[k]) !== String(st.limits[k]))
+          setSt((s) => ({ ...s, limits: { ...draft } }))
+          logAudit({ action: 'MCP rate limits changed', target: 'MCP server', reason: r, before: Object.fromEntries(keys.map((k) => [k, String(st.limits[k])])), after: Object.fromEntries(keys.map((k) => [k, String(draft[k])])) })
+          toast('Rate limits saved'); setAsk(null)
+        }} />
     </>
   )
 }
 
-/* ---------- AI usage by org ---------- */
-const USAGE = {
-  acme: { mcp: 64, req: 410, ok: 388, rej: 22, tokens: '41.2M', provider: 'Anthropic' },
-  rossi: { mcp: 80, req: 96, ok: 90, rej: 6, tokens: null, provider: null },
-  kite: { mcp: 100, req: 12, ok: 12, rej: 0, tokens: null, provider: null },
-  hoshi: { mcp: 41, req: 520, ok: 470, rej: 50, tokens: '58.9M', provider: 'OpenAI' },
-  northwind: { mcp: 100, req: 9, ok: 3, rej: 6, tokens: null, provider: null },
-  'daraz-mart': { mcp: 22, req: 1310, ok: 1240, rej: 70, tokens: '182.4M', provider: 'Anthropic' },
-  shikho: { mcp: 35, req: 640, ok: 610, rej: 30, tokens: '77.0M', provider: 'Anthropic' },
-  lopez: { mcp: 100, req: 0, ok: 0, rej: 0, tokens: null, provider: null },
-  fjord: { mcp: 0, req: 0, ok: 0, rej: 0, tokens: null, provider: null },
-  carter: { mcp: 100, req: 8, ok: 7, rej: 1, tokens: null, provider: null },
-}
-function Usage() {
-  const [q, setQ] = useState('')
-  const [sort, setSort] = useState('Most actions')
-  const rows = ORGS.map((o) => ({ ...o, ...USAGE[o.id] }))
-    .filter((o) => o.name.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => (sort === 'Most actions' ? b.aiActions30 - a.aiActions30 : sort === 'Most rejections' ? b.rej - a.rej : a.name.localeCompare(b.name)))
-  const total = ORGS.reduce((a, o) => a + o.aiActions30, 0)
-  return (
-    <>
-      <KpiRow items={[
-        { label: 'AI actions 30d (these orgs)', value: fmt(total) },
-        { label: 'Platform-wide 30d', value: '268,400', delta: '+18%', trend: 'up' },
-        { label: 'Approval requests', value: fmt(rows.reduce((a, r) => a + r.req, 0)) },
-        { label: 'Rejected by humans', value: `${Math.round((rows.reduce((a, r) => a + r.rej, 0) / rows.reduce((a, r) => a + r.req, 0)) * 100)}%` },
-        { label: 'Orgs with own API key', value: rows.filter((r) => r.provider).length },
-      ]} />
-      <Panel pad={false} className="adm-ai-section">
-        <div className="adm-ai-toolbar">
-          <Input icon={Search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search organization" />
-          <Select value={sort} onChange={(e) => setSort(e.target.value)} options={['Most actions', 'Most rejections', 'Name']} />
-        </div>
-        <Table columns={[
-          { key: 'name', label: 'Organization', render: (r) => <Org id={r.id} sub={r.type} /> },
-          { key: 'a', label: 'Actions 30d', align: 'right', render: (r) => fmt(r.aiActions30) },
-          { key: 'src', label: 'Source', width: 170, render: (r) => (r.aiActions30 ? <div><div className="adm-ai-bar"><span style={{ width: `${r.mcp}%`, background: 'var(--accent)' }} /><span style={{ width: `${100 - r.mcp}%`, background: 'var(--info)' }} /></div><span className="xs muted">{r.mcp}% MCP · {100 - r.mcp}% in-app agents</span></div> : <span className="muted">–</span>) },
-          { key: 'req', label: 'Approvals', render: (r) => (r.req ? <span className="small">{r.req} asked · <span style={{ color: 'var(--ok)' }}>{r.ok} approved</span> · <span style={{ color: r.rej / r.req > 0.3 ? 'var(--bad)' : 'var(--muted)' }}>{r.rej} rejected</span></span> : <span className="muted small">None</span>) },
-          { key: 'tokens', label: 'Tokens 30d', align: 'right', render: (r) => (r.tokens ? <span>{r.tokens} <span className="muted xs">{r.provider}</span></span> : <span className="muted small" title="Tokens are only known when the org uses its own API key for in-app agents">Client-side</span>) },
-        ]} rows={rows} />
-      </Panel>
-      <div className="muted xs">Tokens are tracked only for in-app AI agents running on an org&apos;s own API key. MCP usage is metered by the AI client on the user&apos;s side.</div>
-    </>
-  )
-}
-
-/* ---------- org API keys ---------- */
-const KEYS = [
-  { id: 'k1', org: 'daraz-mart', provider: 'Anthropic', label: 'Production agents', mask: 'sk-ant-api03-…9f2a', status: 'Active', last: '2 min ago', by: 'Rakib Hasan', created: '3 Sep 2025' },
-  { id: 'k2', org: 'shikho', provider: 'Anthropic', label: 'Support agent', mask: 'sk-ant-api03-…71cd', status: 'Active', last: '5 min ago', by: 'Tahmina Akter', created: '14 Oct 2025' },
-  { id: 'k3', org: 'acme', provider: 'Anthropic', label: 'Acme AI', mask: 'sk-ant-api03-…0b44', status: 'Active', last: '11 min ago', by: 'Arif Sarkar', created: '20 Feb 2026' },
-  { id: 'k4', org: 'hoshi', provider: 'OpenAI', label: 'Hoshi assistants', mask: 'sk-proj-…e83f', status: 'Active', last: '1 min ago', by: 'Yuki Tanaka', created: '29 Jan 2026' },
-  { id: 'k5', org: 'northwind', provider: 'OpenAI', label: 'Main', mask: 'sk-proj-…2a10', status: 'Invalid', last: '6 days ago', by: 'Sam Patel', created: '9 May 2026', note: '401 from provider since 11 Nov' },
-  { id: 'k6', org: 'lopez', provider: 'OpenAI', label: 'Agency key', mask: 'sk-proj-…c771', status: 'Revoked', last: '19 days ago', by: 'Farhan Hossain', created: '20 Jun 2026', note: 'Revoked during suspension' },
-]
-function Keys({ toast, confirm }) {
-  const [keys, setKeys] = useState(KEYS)
-  const [f, setF] = useState('all')
-  const rows = keys.filter((k) => f === 'all' || k.status === f)
-  return (
-    <>
-      <div className="adm-ai-banner" style={{ background: 'var(--info-soft)', color: 'var(--info)' }}><KeyRound /><span className="grow">Keys are encrypted at rest and never shown in full, including to platform staff. Revoking removes the key from EzyDesk only; the org should also rotate it with the provider.</span></div>
-      <Panel pad={false} className="adm-ai-section">
-        <div className="adm-ai-toolbar">
-          <Tabs value={f} onChange={setF} className="grow" items={[{ id: 'all', label: 'All' }, ...['Active', 'Invalid', 'Revoked'].map((s) => ({ id: s, label: s }))]} />
-        </div>
-        <Table columns={[
-          { key: 'org', label: 'Organization', render: (k) => <Org id={k.org} sub={k.label} /> },
-          { key: 'provider', label: 'Provider' },
-          { key: 'mask', label: 'Key', render: (k) => <span className="mono">{k.mask}</span> },
-          { key: 'status', label: 'Status', render: (k) => <span><Chip tone={{ Active: 'ok', Invalid: 'warn', Revoked: undefined }[k.status]}>{k.status}</Chip>{k.note && <div className="xs muted" style={{ marginTop: 2 }}>{k.note}</div>}</span> },
-          { key: 'last', label: 'Last used', render: (k) => <span className="small muted">{k.last}</span> },
-          { key: 'by', label: 'Added by', render: (k) => <span className="small">{k.by}<div className="xs muted">{k.created}</div></span> },
-          { key: 'act', label: '', align: 'right', render: (k) => (
-            <div className="row" style={{ justifyContent: 'flex-end' }}>
-              {k.status === 'Invalid' && <Button size="sm" icon={Mail} onClick={() => toast(`${orgName(k.org)} owner asked to replace the key`)}>Notify owner</Button>}
-              {k.status !== 'Revoked' && <Button size="sm" variant="ghost" icon={Ban} onClick={() => confirm({
-                title: 'Revoke API key', label: 'Revoke key', danger: true, reason: true,
-                body: <>In-app AI agents at <b>{orgName(k.org)}</b> stop working until a new key is added. MCP connections are not affected. The org owner is emailed.</>,
-                onYes: (r) => { setKeys((all) => all.map((x) => (x.id === k.id ? { ...x, status: 'Revoked', note: `Revoked by Nadia Karim: ${r}` } : x))); toast(`Key for ${orgName(k.org)} revoked`) },
-              })}>Revoke</Button>}
-            </div>
-          ) },
-        ]} rows={rows} />
-        {rows.length === 0 && <Empty title="No keys" />}
-      </Panel>
-    </>
-  )
-}
-
-/* ---------- agent actions & safety ---------- */
-const BLOCKED = [
-  { id: 'b1', when: 'Today 10:12', org: 'northwind', client: 'ChatGPT', tool: 'orders.refund', reason: 'Refund £640 above org cap of £200 without approval' },
-  { id: 'b2', when: 'Today 09:48', org: 'lopez', client: 'Other MCP client', tool: 'conversations.reply', reason: 'Org suspended' },
-  { id: 'b3', when: 'Today 08:30', org: 'daraz-mart', client: 'In-app agent', tool: 'contacts.update', reason: 'Bulk update of 1,200 contacts exceeds 100 per call' },
-  { id: 'b4', when: 'Yesterday 22:05', org: 'kite', client: 'Claude', tool: 'payments.create_link', reason: 'Gateway in sandbox mode for a live conversation' },
-  { id: 'b5', when: 'Yesterday 16:40', org: 'northwind', client: 'In-app agent', tool: 'conversations.reply', reason: 'Prompt-injection pattern in customer message, reply held' },
-]
-const OVERRIDES = [
-  { id: 'o1', org: 'daraz-mart', tool: 'conversations.reply', from: 'Require approval', to: 'Auto', by: 'Rakib Hasan', when: '2 Nov' },
-  { id: 'o2', org: 'hoshi', tool: 'requests.create', from: 'Require approval', to: 'Auto', by: 'Yuki Tanaka', when: '28 Oct' },
-  { id: 'o3', org: 'northwind', tool: 'contacts.update', from: 'Require approval', to: 'Auto', by: 'Sam Patel', when: '10 Nov' },
-]
-const FLAGS = [
-  { id: 'f1', org: 'lopez', signal: '4,100 WhatsApp sends via MCP in one hour from a single token', sev: 'High', status: 'Open' },
-  { id: 'f2', org: 'northwind', signal: 'Repeated refund attempts after prompt-injection-like customer messages', sev: 'Medium', status: 'Open' },
-  { id: 'f3', org: 'kite', signal: 'One MCP token used from 6 countries within an hour', sev: 'Low', status: 'Open' },
-]
-function Safety({ toast, confirm }) {
+/* ================= agent actions & safety ================= */
+const safetyStore = createStore({
+  blocked: [
+    { id: 'b1', when: 'Today 10:12', org: 'northwind', client: 'ChatGPT', tool: 'orders.refund', reason: 'Refund £640 above org cap of £200 without approval' },
+    { id: 'b2', when: 'Today 09:48', org: 'lopez', client: 'Other MCP client', tool: 'conversations.reply', reason: 'Org suspended' },
+    { id: 'b3', when: 'Today 08:30', org: 'daraz-mart', client: 'Built-in AI agent', tool: 'contacts.update', reason: 'Bulk update of 1,200 contacts exceeds 100 per call' },
+    { id: 'b4', when: 'Yesterday 22:05', org: 'kite', client: 'Claude', tool: 'payments.create_link', reason: 'Gateway in sandbox mode for a live conversation' },
+    { id: 'b5', when: 'Yesterday 16:40', org: 'northwind', client: 'Built-in AI agent', tool: 'conversations.reply', reason: 'Prompt-injection pattern in customer message, reply held' },
+  ],
+  modes: [
+    { id: 'm1', org: 'daraz-mart', tool: 'conversations.reply', from: 'Ask first', to: 'Auto', by: 'Rakib Hasan', when: '2 Nov' },
+    { id: 'm2', org: 'hoshi', tool: 'requests.create', from: 'Ask first', to: 'Auto', by: 'Yuki Tanaka', when: '28 Oct' },
+    { id: 'm3', org: 'northwind', tool: 'contacts.update', from: 'Ask first', to: 'Auto', by: 'Sam Patel', when: '10 Nov' },
+  ],
+  flags: [
+    { id: 'f1', org: 'lopez', signal: '4,100 WhatsApp sends via MCP in one hour from a single token', sev: 'High', status: 'Open' },
+    { id: 'f2', org: 'northwind', signal: 'Repeated refund attempts after prompt-injection-like customer messages', sev: 'Medium', status: 'Open' },
+    { id: 'f3', org: 'kite', signal: 'One MCP token used from 6 countries within an hour', sev: 'Low', status: 'Open' },
+  ],
+})
+const SEV = { High: 'bad', Medium: 'warn', Low: 'info' }
+function Safety() {
+  const [st, setSt] = useStore(safetyStore)
   const [tab, setTab] = useState('blocked')
-  const [blocked, setBlocked] = useState(BLOCKED)
-  const [ovr, setOvr] = useState(OVERRIDES)
-  const [flags, setFlags] = useState(FLAGS)
-  const setFlag = (id, status) => setFlags((all) => all.map((x) => (x.id === id ? { ...x, status } : x)))
+  const [ask, setAsk] = useState(null) // { kind: 'throttle' | 'suspend' | 'dismiss', flag }
+  const patch = (list, id, p) => setSt((s) => ({ ...s, [list]: s[list].map((x) => (x.id === id ? { ...x, ...p } : x)) }))
+  const f = ask?.flag
+  const ACT = {
+    throttle: { title: 'Throttle MCP', label: 'Throttle', status: 'Throttled', msg: (o) => `MCP limited to 10 requests per minute for ${o}`, body: (o) => <>MCP requests from <b>{o}</b> are limited to 10 per minute until you lift it. Built-in AI keeps working.</> },
+    suspend: { title: 'Suspend MCP access', label: 'Suspend access', status: 'MCP suspended', danger: true, msg: (o) => `MCP access suspended for ${o}`, body: (o) => <>All MCP tokens for <b>{o}</b> are revoked and new connections refused. The rest of their workspace keeps working.</> },
+    dismiss: { title: 'Dismiss flag', label: 'Dismiss flag', status: 'Dismissed', msg: () => 'Flag dismissed', body: (o) => <>The signal for {o} is closed without action.</> },
+  }
+  const a = ask && ACT[ask.kind]
   return (
     <>
       <KpiRow items={[
         { label: 'Blocked actions 7d', value: 186 },
-        { label: 'Approval-mode overrides', value: ovr.length },
-        { label: 'Open abuse flags', value: flags.filter((f) => f.status === 'Open').length },
+        { label: 'Approval mode changes', value: st.modes.filter((m) => !m.reviewed).length },
+        { label: 'Open abuse flags', value: st.flags.filter((x) => x.status === 'Open').length },
         { label: 'Held for prompt injection 7d', value: 23 },
       ]} />
       <Panel pad={false} className="adm-ai-section">
         <div className="adm-ai-toolbar">
-          <Tabs value={tab} onChange={setTab} items={[{ id: 'blocked', label: 'Blocked actions' }, { id: 'overrides', label: 'Approval overrides' }, { id: 'flags', label: 'Abuse flags' }]} />
+          <Tabs value={tab} onChange={setTab} items={[{ id: 'blocked', label: 'Blocked actions' }, { id: 'modes', label: 'Approval mode changes' }, { id: 'flags', label: 'Abuse flags' }]} />
         </div>
-        {tab === 'blocked' && <Table columns={[
-          { key: 'when', label: 'When', render: (b) => <span className="small muted">{b.when}</span> },
-          { key: 'org', label: 'Organization', render: (b) => <Org id={b.org} /> },
-          { key: 'client', label: 'Client', render: (b) => <Chip tone={b.client === 'In-app agent' ? 'acc' : undefined}>{b.client}</Chip> },
-          { key: 'tool', label: 'Tool', render: (b) => <span className="mono">{b.tool}</span> },
+        {tab === 'blocked' && <Table rows={st.blocked} columns={[
+          { key: 'when', label: 'When', render: (b) => <span className="small muted adm-kit-nowrap">{b.when}</span> },
+          { key: 'org', label: 'Organization', render: (b) => <OrgLink id={b.org} /> },
+          { key: 'client', label: 'From', render: (b) => <span className="small">{b.client}</span> },
+          { key: 'tool', label: 'Tool', render: (b) => <span className="ez-mono small">{b.tool}</span> },
           { key: 'reason', label: 'Why blocked', render: (b) => <span className="small">{b.reason}</span> },
-          { key: 'act', label: '', align: 'right', render: (b) => (b.reviewed ? <Chip tone="ok">Reviewed</Chip> : <Button size="sm" onClick={() => { setBlocked((all) => all.map((x) => (x.id === b.id ? { ...x, reviewed: true } : x))); toast('Marked reviewed') }}>Mark reviewed</Button>) },
-        ]} rows={blocked} />}
-        {tab === 'overrides' && (ovr.length ? <Table columns={[
-          { key: 'org', label: 'Organization', render: (o) => <Org id={o.org} /> },
-          { key: 'tool', label: 'Tool', render: (o) => <span className="mono">{o.tool}</span> },
-          { key: 'chg', label: 'Change', render: (o) => <span className="small">{o.from} → <b style={{ color: 'var(--warn)' }}>{o.to}</b></span> },
-          { key: 'by', label: 'Changed by', render: (o) => <span className="small">{o.by} · <span className="muted">{o.when}</span></span> },
-          { key: 'act', label: '', align: 'right', render: (o) => (
-            <div className="row" style={{ justifyContent: 'flex-end' }}>
-              {o.accepted ? <Chip tone="ok">Accepted</Chip> : <Button size="sm" variant="ghost" onClick={() => { setOvr((all) => all.map((x) => (x.id === o.id ? { ...x, accepted: true } : x))); toast('Override accepted') }}>Accept</Button>}
-              <Button size="sm" icon={Undo2} onClick={() => confirm({ title: 'Revert approval mode', label: 'Revert', reason: true, body: <><span className="mono">{o.tool}</span> at {orgName(o.org)} goes back to requiring human approval. Org admins are told why.</>, onYes: () => { setOvr((all) => all.filter((x) => x.id !== o.id)); toast(`Approval required again for ${o.tool} at ${orgName(o.org)}`) } })}>Revert</Button>
+          { key: 'act', label: '', align: 'right', render: (b) => (b.reviewed ? <Chip tone="ok">Reviewed</Chip> : <Button size="sm" variant="ghost" onClick={() => { patch('blocked', b.id, { reviewed: true }); toastUndo('Marked reviewed', () => patch('blocked', b.id, { reviewed: false })) }}>Mark reviewed</Button>) },
+        ]} />}
+        {tab === 'modes' && (st.modes.length ? <Table rows={st.modes} columns={[
+          { key: 'org', label: 'Organization', render: (m) => <OrgLink id={m.org} /> },
+          { key: 'tool', label: 'Tool', render: (m) => <span className="ez-mono small">{m.tool}</span> },
+          { key: 'chg', label: 'Change', render: (m) => <span className="small">{m.from} → <b>{m.to}</b></span> },
+          { key: 'by', label: 'Changed by', render: (m) => <span className="small">{m.by} · <span className="muted">{m.when}</span></span> },
+          { key: 'act', label: '', align: 'right', render: (m) => (m.reviewed ? <Chip tone="ok">Reviewed</Chip> : (
+            <div className="row adm-ai-end">
+              <Button size="sm" variant="ghost" icon={Mail} onClick={() => { logAudit({ action: 'Owner notified', org: m.org, target: m.tool, detail: 'Recommended turning approval back on' }); toast(`${findOrg(m.org)?.owner} emailed a recommendation`) }}>Email owner</Button>
+              <Button size="sm" variant="ghost" onClick={() => { patch('modes', m.id, { reviewed: true }); toastUndo('Marked reviewed', () => patch('modes', m.id, { reviewed: false })) }}>Mark reviewed</Button>
             </div>
-          ) },
-        ]} rows={ovr} /> : <Empty icon={CircleCheck} title="No overrides">Every org uses the default approval mode.</Empty>)}
-        {tab === 'flags' && <Table columns={[
-          { key: 'org', label: 'Organization', render: (f) => <Org id={f.org} /> },
-          { key: 'signal', label: 'Signal', render: (f) => <span className="small">{f.signal}</span> },
-          { key: 'sev', label: 'Severity', render: (f) => <Chip tone={{ High: 'bad', Medium: 'warn', Low: 'info' }[f.sev]}>{f.sev}</Chip> },
-          { key: 'status', label: 'Status', render: (f) => <Chip tone={f.status === 'Open' ? 'warn' : f.status === 'Dismissed' ? undefined : 'bad'}>{f.status}</Chip> },
-          { key: 'act', label: '', align: 'right', render: (f) => f.status === 'Open' ? (
-            <div className="row" style={{ justifyContent: 'flex-end' }}>
-              <Button size="sm" icon={Gauge} onClick={() => { setFlag(f.id, 'Throttled'); toast(`MCP limited to 10 requests per minute for ${orgName(f.org)}`) }}>Throttle</Button>
-              <Button size="sm" variant="danger" icon={ShieldAlert} onClick={() => confirm({ title: 'Suspend MCP access', label: 'Suspend access', danger: true, reason: true, body: <>All MCP tokens for <b>{orgName(f.org)}</b> are revoked and new connections refused. The rest of their workspace keeps working.</>, onYes: () => { setFlag(f.id, 'MCP suspended'); toast(`MCP access suspended for ${orgName(f.org)}`) } })}>Suspend</Button>
-              <Button size="sm" variant="ghost" onClick={() => { setFlag(f.id, 'Dismissed'); toast('Flag dismissed') }}>Dismiss</Button>
-            </div>
-          ) : <Button size="sm" variant="ghost" onClick={() => { setFlag(f.id, 'Open'); toast('Flag reopened, restrictions lifted') }}>Undo</Button> },
-        ]} rows={flags} />}
+          )) },
+        ]} /> : <Empty icon={CircleCheck} title="No changes">Every org asks first for write tools.</Empty>)}
+        {tab === 'modes' && <p className="ez-meta adm-ai-pad">Organizations choose their own approval mode. EzyDesk staff can recommend a change but cannot change it for them.</p>}
+        {tab === 'flags' && <Table rows={st.flags} columns={[
+          { key: 'org', label: 'Organization', render: (x) => <OrgLink id={x.org} /> },
+          { key: 'signal', label: 'Signal', render: (x) => <span className="small">{x.signal}</span> },
+          { key: 'sev', label: 'Severity', render: (x) => <Chip tone={SEV[x.sev]}>{x.sev}</Chip> },
+          { key: 'status', label: 'Status', render: (x) => <Chip tone={x.status === 'Open' ? 'warn' : x.status === 'Dismissed' ? undefined : 'bad'}>{x.status}</Chip> },
+          { key: 'act', label: '', align: 'right', render: (x) => (x.status === 'Open' ? (
+            <Menu align="right" width={200} trigger={<Button size="sm" variant="ghost" iconOnly icon={MoreHorizontal} aria-label={`Actions for ${orgName(x.org)}`} />}>
+              <MenuItem icon={Gauge} onClick={() => setAsk({ kind: 'throttle', flag: x })}>Throttle MCP…</MenuItem>
+              <MenuItem icon={ShieldAlert} onClick={() => setAsk({ kind: 'suspend', flag: x })}>Suspend MCP access…</MenuItem>
+              <MenuItem onClick={() => setAsk({ kind: 'dismiss', flag: x })}>Dismiss…</MenuItem>
+            </Menu>
+          ) : <Button size="sm" variant="ghost" onClick={() => { patch('flags', x.id, { status: 'Open' }); logAudit({ action: 'AI abuse flag reopened', org: x.org, target: x.signal }); toast('Flag reopened, restrictions lifted') }}>Reopen</Button>) },
+        ]} />}
       </Panel>
+      <ConfirmModal open={!!a} onClose={() => setAsk(null)} danger={a?.danger} title={a?.title} confirmLabel={a?.label} body={a && f && a.body(orgName(f.org))}
+        onConfirm={(r) => { patch('flags', f.id, { status: a.status }); logAudit({ action: `AI abuse flag: ${a.status.toLowerCase()}`, org: f.org, target: f.signal, reason: r }); toast(a.msg(orgName(f.org))); setAsk(null) }} />
     </>
   )
 }
 
-const VIEWS = { mcp: Mcp, usage: Usage, keys: Keys, safety: Safety }
+const VIEWS = { usage: Credits, keys: Keys, mcp: Mcp, safety: Safety }
 const HEAD = {
-  mcp: ['MCP server', 'The EzyDesk MCP server that Claude, ChatGPT, Codex and other AI clients connect to'],
-  usage: ['AI usage by org', 'AI agent actions and approvals, last 30 days'],
-  keys: ['Org API keys', 'Model provider keys orgs added for in-app AI agents'],
-  safety: ['Agent actions & safety', 'What AI agents were stopped from doing, and why'],
+  usage: ['AI credits', 'Built-in AI usage against AI credits, platform-wide and per organization, this month'],
+  keys: ['Org API keys', 'Anthropic and OpenAI keys organizations added to run built-in AI on their own account'],
+  mcp: ['MCP server', 'The EzyDesk MCP server people connect their own Claude, ChatGPT or Codex app to'],
+  safety: ['Agent actions & safety', 'What AI was stopped from doing, and why'],
 }
 export default function Page({ page }) {
-  const [toastNode, toast] = useToast()
-  const [c, confirm] = useState(null)
-  const View = VIEWS[page] ?? Mcp
-  const [t, s] = HEAD[page] ?? HEAD.mcp
+  const View = VIEWS[page] ?? Credits
+  const [t, s] = HEAD[page] ?? HEAD.usage
   return (
     <>
       <PageHeader title={t} subtitle={s} />
-      <View toast={toast} confirm={confirm} />
-      <div className="adm-ai-layer"><Confirm key={c?.title} c={c} onClose={() => confirm(null)} /></div>
-      {toastNode}
+      <View />
     </>
   )
 }

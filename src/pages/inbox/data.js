@@ -2,7 +2,9 @@
 
 // status: open | pending | snoozed | resolved
 // Message kinds: session · in · out · bot · note · sys · slots · csat · product · scheduled · payment
-// channel: chat | email | messenger | instagram | whatsapp | telegram | viber | sms (see threadChannels.jsx)
+// channel: chat | email | messenger | instagram | whatsapp | telegram | viber | sms | discord (see threadChannels.jsx)
+// discord (Discord only): { server, channel, kind: 'forum' | 'emoji', post? }. A forum post becomes a conversation and replies go
+// to the same Discord thread; in normal channels a ticket emoji on a message opens one. contact.handle = Discord username.
 // m.ch on a message = it arrived on another channel than the thread's own (same contact).
 // waRoute (WhatsApp only): 'meta' (Meta Cloud API, default) | 'twilio'. Acme Store's number +1 415 555 0142 runs via Twilio.
 // ad: set when the conversation started from a Meta click-to-message ad (see payments.jsx · AdAttribution).
@@ -546,6 +548,44 @@ const BASE_THREADS = [
       { k: 'out', by: 'Tanvir Ahmed', text: 'Hi Ravi,\n\nThey can be shared with the whole team. Open the view, then Share, then pick Everyone.\n\nBest,\nTanvir', at: '13 Nov, 15:20' },
       { k: 'in', text: 'Great, saved views is exactly what we needed.', at: '13 Nov, 16:02' },
       { k: 'csat', score: 5, text: '' },
+    ],
+  },
+  {
+    id: 't27', name: 'Mateo Alvarez', product: 'acme-pay', tag: 'client', status: 'open',
+    assignee: 'Rafi Hasan', shift: 'Morning', time: '9m', unread: true, sessions: 1,
+    channel: 'discord', subject: 'Webhook signature fails after key rotation', convTags: ['api'],
+    discord: { server: 'Acme Dev server', channel: '#help', kind: 'forum', post: 'Webhook signature fails after key rotation' },
+    snippet: 'Yes, rotated yesterday around 18:00 UTC.', flags: [], online: true, typing: null,
+    contact: {
+      email: 'mateo@fintraq.mx', handle: 'mateo.dev', company: 'Fintraq', country: 'Mexico', localTime: '22:40', avatarName: 'Mateo Alvarez',
+      tags: { 'acme-pay': ['client'] }, confidence: { level: 'Verified', how: 'Discord linked from account settings' },
+      crm: { plan: 'Growth · $80/mo', owner: 'Sara Ali', deal: 'Won · Mar 2026', score: 71 },
+      visitor: { pages: [], source: 'Discord · Acme Dev server · forum #help', ipCompany: '—' },
+      linked: { requests: [], cards: [], meetings: [] }, past: [],
+    },
+    messages: [
+      { k: 'sys', vis: 'agent', icon: 'tag', text: 'Forum post in #help on Acme Dev server: "Webhook signature fails after key rotation". Replies from here appear in the same Discord thread.', at: '10:22' },
+      { k: 'in', text: 'After rotating our signing secret, every webhook fails verification with "signature mismatch". Payload and timestamp look fine. Using the Node SDK 4.2.', at: '10:22' },
+      { k: 'out', by: 'Rafi Hasan', text: 'Hi Mateo, thanks for the details. Did you rotate the secret in the dashboard in the last 24 hours?', at: '10:27' },
+      { k: 'in', text: 'Yes, rotated yesterday around 18:00 UTC.', at: '10:31' },
+    ],
+  },
+  {
+    id: 't28', name: 'pixel_nomad', product: 'acme-pay', tag: 'visitor', status: 'open',
+    assignee: null, shift: 'Morning', time: '4m', unread: true, sessions: 1,
+    channel: 'discord', convTags: [],
+    discord: { server: 'Acme Dev server', channel: '#general', kind: 'emoji' },
+    snippet: 'Is there a sandbox for payouts, or only for charges?', flags: [], online: true, typing: null,
+    contact: {
+      email: null, handle: 'pixel_nomad', company: null, country: 'Portugal', localTime: '04:40', avatarName: 'Pixel Nomad',
+      tags: { 'acme-pay': ['visitor'] }, confidence: { level: 'Probable', how: 'Discord profile only · no email yet' },
+      crm: null,
+      visitor: { pages: [], source: 'Discord · Acme Dev server · #general', ipCompany: '—' },
+      linked: { requests: [], cards: [], meetings: [] }, past: [],
+    },
+    messages: [
+      { k: 'in', text: 'Is there a sandbox for payouts, or only for charges?', at: '10:34' },
+      { k: 'sys', vis: 'agent', icon: 'ticket', text: 'Opened from #general: Kai Chen added the ticket emoji to this message. A thread was started on it in Discord.', at: '10:36' },
     ],
   },
 ]

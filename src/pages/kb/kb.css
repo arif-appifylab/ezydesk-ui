@@ -48,3 +48,18 @@
 }
 .kb-link { color: var(--text-link); font: inherit; padding: 0; }
 .kb-link:hover { text-decoration: underline; }
+.kb-cat-link { color: var(--text-strong); text-decoration: none; }
+.kb-cat-link:hover { color: var(--text-link); text-decoration: underline; }
+.kb-lab .vela-input { font-weight: var(--weight-regular); }
+
+/* round 2: AI line, reader feedback, review */
+.kb-ai-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-2) var(--space-6) 0; white-space: normal; }
+.kb-ai-line a, .kb-ai-hint a { color: var(--text-link); }
+.kb-ai-hint { margin-top: var(--space-1-5); white-space: normal; }
+.kb-fb { display: flex; flex-direction: column; gap: var(--space-1); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border-subtle); }
+.kb-fb-title { text-align: left; font-weight: var(--weight-medium); }
+.kb-fb-sel { width: 160px; }
+.kb-quote { display: flex; flex-direction: column; gap: var(--space-1); }
+.kb-reason { display: inline-flex; align-items: center; gap: var(--space-1); }
+.kb-digest { display: flex; flex-direction: column; gap: var(--space-2); }
+.kb-lang-ai { padding: var(--space-3) var(--space-5); white-space: normal; border-top: 1px solid var(--border-subtle); }

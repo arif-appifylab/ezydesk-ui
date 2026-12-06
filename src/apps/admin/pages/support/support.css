@@ -49,6 +49,35 @@
 .adm-support-dist small { font-size: var(--text-2xs); color: var(--text-muted); }
 .adm-support-quote { padding: var(--space-2-5) var(--space-3); border-radius: var(--radius-md); background: var(--surface-sunken); font-size: var(--text-sm); }
 
+.adm-support-dist span.promoter { background: var(--color-success); }
+.adm-support-dist span.passive { background: var(--text-faint, var(--text-muted)); }
+.adm-support-dist span.detractor { background: var(--color-danger); }
+.adm-support-nps-text { margin-top: var(--space-1); }
+.adm-support-theme { padding: var(--space-1) 0; }
+
+/* small layout helpers (no inline sizes) */
+.adm-support-side-label { margin-bottom: var(--space-2); }
+.adm-support-side-top { align-items: flex-start; gap: var(--space-2); }
+.adm-support-side-note { margin-top: var(--space-2); }
+.adm-support-side-actions { margin-top: var(--space-3); gap: var(--space-1-5); }
+.adm-support-other { display: flex; align-items: center; gap: var(--space-2); width: 100%; text-align: left; padding: var(--space-1-5) var(--space-1); border-radius: var(--radius-sm); font-size: var(--text-sm); }
+.adm-support-other:hover { background: var(--surface-hover); }
+.adm-support-thread-org { gap: var(--space-1-5); }
+.adm-support-thread-when { flex: none; }
+.adm-support-thread-subject { margin: var(--space-1) 0; }
+.adm-support-thread-meta { gap: var(--space-1-5); }
+.adm-support-msg-body { min-width: 0; }
+.adm-support-msg-head { gap: var(--space-1-5); }
+.adm-support-compose-top { margin-bottom: var(--space-2); }
+.adm-support-compose-foot { margin-top: var(--space-2); }
+.adm-support-card-top { align-items: flex-start; }
+.adm-support-card-meta { margin-top: var(--space-1); gap: var(--space-1-5); }
+.adm-support-card-orgs { margin-top: var(--space-2); gap: var(--space-1); flex-wrap: wrap; }
+.adm-support-col-empty { padding: var(--space-2-5); }
+.adm-support-drawer { gap: var(--space-4); }
+.adm-support-votes-head { margin-bottom: var(--space-1-5); }
+.adm-support-votelist { box-shadow: none; }
+
 @media (max-width: 1240px) {
   .adm-support-inbox { grid-template-columns: 270px minmax(0, 1fr); }
   .adm-support-side { display: none; }

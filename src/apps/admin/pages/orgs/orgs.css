@@ -47,3 +47,8 @@
 .adm-orgs-step.done svg { color: var(--c-success-700); }
 .adm-orgs-stuck { display: flex; align-items: center; gap: var(--space-1-5); color: var(--c-warning-700); }
 @media (max-width: 760px) { .adm-orgs-kv, .adm-orgs-checks { grid-template-columns: 1fr; } }
+.adm-orgs-meter-head { margin-bottom: var(--space-1); }
+.adm-orgs-onb-list { gap: var(--space-3); }
+.adm-orgs-banner--inset { margin: var(--space-3) 0 0; }
+.adm-orgs-plan-foot { margin-top: var(--space-3); display: flex; justify-content: flex-end; }
+.adm-orgs-inline { padding: 0; height: auto; }

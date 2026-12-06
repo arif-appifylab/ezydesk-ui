@@ -3,10 +3,11 @@
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus, X, Pencil, Trash2, MessageCircle, PanelTop, AppWindow, Footprints, Gauge, Star, ShoppingCart, Package, Search, Smartphone, Megaphone, ChartColumn, Radar } from 'lucide-react'
-import { Button, Chip, Input, Select, Switch, Segmented, Tabs, Drawer, Field, Textarea, Avatar, Modal } from '../../components/ui'
-import { SettingsPage, Group, ToggleChips } from './kit'
-import { ALL_PRODUCTS, productById } from './catalog'
-import { toast, useStore } from './toast'
+import { Button, Chip, Input, Select, Switch, Segmented, Tabs, Drawer, Field, Textarea, Avatar, Modal, rowKeys } from '../../components/ui'
+import { SettingsPage, Group, ToggleChips, useDraft, formStore } from './kit'
+import { messagesStore, MESSAGE_CAPS } from './stores'
+import { ALL_PRODUCTS, productById, useProducts } from './catalog'
+import { toast, toastUndo, useStore } from './toast'
 import { savedRepliesStore } from '../../data/savedReplies'
 import { translationStore, LANGUAGES } from '../../data/translation'
 
@@ -27,50 +28,9 @@ const typeOf = (id) => TYPES.find((t) => t.id === id)
 const FIELDS = ['Page URL', 'Identity tag', 'Country', 'Visitor', 'Returning visitor', 'UTM source', 'Cart value', 'Plan', 'Signup date', 'Seats', 'Last seen', 'Event']
 const OPS = ['is', 'is not', 'contains', 'greater than', 'less than', 'more than … days ago', 'happened', 'not happened']
 const TRIGGERS = ['Time on page', 'Exit intent', 'Idle with items in cart', 'Returning visit', 'Came from UTM source', 'Event happens', 'Page load']
-const CAPS = ['Once per person', 'Once per person every 7 days', 'Once per person every 30 days', 'Up to 3 times, 1 day apart', 'Every time it matches']
+const CAPS = MESSAGE_CAPS
 
-const MESSAGES = [
-  { id: 1, type: 'chat', name: 'Help on the pricing page', product: 'acme-crm', status: 'Live',
-    audience: [['Page URL', 'contains', '/pricing'], ['Visitor', 'is', 'Anonymous']], trigger: ['Time on page', '60 s'], cap: CAPS[1], schedule: 'Always', online: true,
-    title: '', body: 'Comparing plans? I can help you pick the right one for your team.', sender: 'Sara Ali', sent: 1842, opened: 1210, replied: 164 },
-  { id: 2, type: 'cart', name: 'Cart over $100, idle 2 min', product: 'acme-store', status: 'Live',
-    audience: [['Cart value', 'greater than', '$100'], ['Page URL', 'contains', '/cart']], trigger: ['Idle with items in cart', '2 min'], cap: CAPS[2], schedule: 'Always',
-    title: '', body: 'Still deciding? Use code CART10 for 10% off your order today.', sender: 'Acme Store team', sent: 638, opened: 471, replied: 92 },
-  { id: 3, type: 'popup', name: 'Exit intent: 10% off first order', product: 'acme-store', status: 'Live',
-    audience: [['Returning visitor', 'is', 'No'], ['Identity tag', 'is', 'Lead']], trigger: ['Exit intent', ''], cap: CAPS[2], schedule: 'Always',
-    title: 'Before you go', body: 'Get 10% off your first order. Enter your email and we will send the code.', cta: 'Send my code', sender: 'Acme Store team', sent: 4120, opened: 3955, replied: 611 },
-  { id: 4, type: 'post', name: 'Delivered: how is your order?', product: 'acme-store', status: 'Live',
-    audience: [['Event', 'happened', 'order.delivered 3 days ago']], trigger: ['Event happens', 'order.delivered + 3 days'], cap: CAPS[0], schedule: 'Always', via: 'WhatsApp template: follow_up_after_chat',
-    title: '', body: 'Hi {{first_name}}, your order {{order_number}} arrived 3 days ago. Is everything as expected? Reply here if you need anything.', sender: 'Acme Store team', sent: 2210, opened: 1980, replied: 248 },
-  { id: 5, type: 'banner', name: 'Google Ads visitors: free migration', product: 'acme-pay', status: 'Live',
-    audience: [['UTM source', 'is', 'google'], ['Visitor', 'is', 'Anonymous']], trigger: ['Came from UTM source', 'google / cpc'], cap: CAPS[0], schedule: 'Always',
-    title: '', body: 'Switching from another processor? We migrate your customers for free.', cta: 'Talk to sales', sender: 'Acme Pay', sent: 9312, opened: 9312, replied: 203 },
-  { id: 6, type: 'chat', name: 'Trial ending, returning user', product: 'acme-crm', status: 'Live',
-    audience: [['Identity tag', 'is', 'Trial'], ['Returning visitor', 'is', 'Yes'], ['Plan', 'is', 'Trial (3 days left or less)']], trigger: ['Returning visit', ''], cap: CAPS[0], schedule: 'Weekdays 09:00–17:00', online: true,
-    title: '', body: 'Your trial ends soon. Want a quick walkthrough of what Growth adds? I can set it up.', sender: 'Rafi Hasan', sent: 186, opened: 160, replied: 41 },
-  { id: 7, type: 'tour', name: 'First pipeline tour', product: 'acme-crm', status: 'Live',
-    audience: [['Signup date', 'less than', '1 day ago'], ['Event', 'not happened', 'pipeline_created']], trigger: ['Page load', '/dashboard'], cap: CAPS[0], schedule: 'Always',
-    steps: ['Create your first pipeline here', 'Add stages that match your sales process', 'Drag deals between stages'], title: '', body: '', sender: 'Acme CRM', sent: 512, opened: 488, replied: 301 },
-  { id: 8, type: 'nps', name: 'NPS: 30 days after signup', product: 'acme-crm', status: 'Live',
-    audience: [['Signup date', 'more than … days ago', '30'], ['Identity tag', 'is', 'Client']], trigger: ['Page load', 'Any app page'], cap: 'Once per person every 90 days', schedule: 'Always',
-    title: 'How likely are you to recommend Acme CRM to a colleague?', body: '', sender: 'Acme CRM', sent: 940, opened: 902, replied: 377 },
-  { id: 9, type: 'csat', name: 'CSAT after first payout', product: 'acme-pay', status: 'Paused',
-    audience: [['Event', 'happened', 'payout.completed (first)']], trigger: ['Event happens', 'payout.completed'], cap: CAPS[0], schedule: 'Always',
-    title: 'How was your first payout?', body: '', sender: 'Acme Pay', sent: 322, opened: 290, replied: 118 },
-  { id: 10, type: 'banner', name: 'SEPA payout delay notice', product: 'acme-pay', status: 'Scheduled',
-    audience: [['Country', 'is', 'Germany, France, Netherlands'], ['Visitor', 'is', 'Identified']], trigger: ['Page load', '/payouts'], cap: CAPS[4], schedule: '18 Nov 08:00 – 20 Nov 18:00',
-    title: '', body: 'SEPA payouts may take one extra business day this week due to bank maintenance.', cta: 'Details', sender: 'Acme Pay', sent: 0, opened: 0, replied: 0 },
-  { id: 12, type: 'inapp', name: 'Seats nearly full: add more', product: 'acme-crm', status: 'Live',
-    audience: [['Seats', 'greater than', '90% used'], ['Identity tag', 'is', 'Client']], trigger: ['Event happens', 'teammate_invited'], cap: CAPS[1], schedule: 'Always',
-    title: 'You are using 18 of 20 seats', body: 'Add seats now so new teammates can join without waiting for an admin.', cta: 'Add seats', sender: 'Acme CRM', sent: 214, opened: 201, replied: 37 },
-  { id: 13, type: 'changelog', name: 'Release 2.4.1: dark mode in the widget', product: 'acme-crm', status: 'Live',
-    audience: [['Visitor', 'is', 'Identified'], ['Last seen', 'less than', '30 days ago']], trigger: ['Page load', 'Any app page'], cap: CAPS[0], schedule: '12 Nov – 26 Nov',
-    title: 'New in 2.4.1', body: 'The chat widget now follows your visitors’ dark mode setting. Turn it on in Settings → Branding.', cta: 'See what changed', sender: 'Acme CRM', sent: 3120, opened: 2284, replied: 96 },
-  { id: 11, type: 'popup', name: 'Black Friday early access', product: 'acme-store', status: 'Draft',
-    audience: [['Identity tag', 'is', 'Client'], ['Visitor', 'is', 'Identified']], trigger: ['Time on page', '10 s'], cap: CAPS[0], schedule: '27 Nov – 30 Nov',
-    title: 'Early access is open', body: 'As a customer you get Black Friday prices 24 hours early.', cta: 'Shop the sale', sender: 'Acme Store team', sent: 0, opened: 0, replied: 0 },
-]
-
+const limitsStore = formStore('message-limits', { max: '2 per day', wait: '10 minutes' })
 const STATUS_TONE = { Live: 'ok', Scheduled: 'info', Paused: 'warn', Draft: undefined }
 const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—')
 const fmt = (n) => n.toLocaleString('en-US')
@@ -148,6 +108,7 @@ function Preview({ m }) {
 /* ---------------- Editor ---------------- */
 function Editor({ msg, onClose, onSave, onDelete, onReport }) {
   const [m, setM] = useState(msg)
+  const products = useProducts()
   const [tab, setTab] = useState('content')
   const set = (k) => (e) => setM({ ...m, [k]: e?.target ? e.target.value : e })
   const setCond = (i, j, v) => setM({ ...m, audience: m.audience.map((c, k) => (k === i ? c.map((x, l) => (l === j ? v : x)) : c)) })
@@ -158,8 +119,8 @@ function Editor({ msg, onClose, onSave, onDelete, onReport }) {
         {!msg.isNew && <Button variant="ghost" className="danger" onClick={() => onDelete(m.id)}>Delete</Button>}
         {!msg.isNew && msg.sent > 0 && <Button variant="ghost" icon={ChartColumn} onClick={onReport}>Report</Button>}
         <div className="grow" />
-        <Button onClick={() => onSave({ ...m, status: m.status === 'Live' ? 'Paused' : 'Draft' })}>{m.status === 'Live' ? 'Pause' : 'Save draft'}</Button>
-        <Button variant="primary" disabled={!m.name} onClick={() => onSave({ ...m, status: m.schedule === 'Always' || m.schedule.startsWith('Week') ? 'Live' : 'Scheduled' })}>{m.status === 'Live' ? 'Save' : 'Set live'}</Button>
+        <Button disabled={!m.name.trim()} onClick={() => onSave({ ...m, status: m.status === 'Live' ? 'Paused' : 'Draft' })}>{m.status === 'Live' ? 'Pause' : 'Save draft'}</Button>
+        <Button variant="primary" disabled={!m.name.trim()} onClick={() => onSave({ ...m, status: m.schedule === 'Always' || m.schedule.startsWith('Week') ? 'Live' : 'Scheduled' })}>{m.status === 'Live' ? 'Save' : 'Set live'}</Button>
       </>}>
       <div className="stack settings-gap16">
         <Preview m={m} />
@@ -170,17 +131,18 @@ function Editor({ msg, onClose, onSave, onDelete, onReport }) {
             <Field label="Name"><Input value={m.name} onChange={set('name')} placeholder="e.g. Help on the pricing page" /></Field>
             <div className="grid g2">
               <Field label="Type"><Select value={typeOf(m.type).label} onChange={(e) => setM({ ...m, type: TYPES.find((t) => t.label === e.target.value).id })} options={TYPES.map((t) => t.label)} /></Field>
-              <Field label="Product"><Select value={productById(m.product)?.name} onChange={(e) => setM({ ...m, product: ALL_PRODUCTS.find((p) => p.name === e.target.value).id })} options={ALL_PRODUCTS.map((p) => p.name)} /></Field>
+              <Field label="Product"><Select value={productById(m.product)?.name} onChange={(e) => setM({ ...m, product: products.find((p) => p.name === e.target.value).id })} options={products.map((p) => p.name)} /></Field>
             </div>
             {['chat', 'cart', 'post'].includes(m.type) && <Field label="Send as"><Select value={m.sender} onChange={set('sender')} options={['Rafi Hasan', 'Sara Ali', 'Tanvir Ahmed', `${productById(m.product)?.name} team`, m.sender].filter((v, i, a) => a.indexOf(v) === i)} /></Field>}
             {['popup', 'inapp', 'changelog', 'nps', 'csat'].includes(m.type) && <Field label={['nps', 'csat'].includes(m.type) ? 'Question' : 'Title'}><Input value={m.title} onChange={set('title')} /></Field>}
             {m.type === 'tour' ? (
-              <Field label="Steps">
+              <Field label="Steps" hint="Each step points at an element on the page: an id (#new-pipeline) or a class (.deal-card).">
                 <div className="stack sm">
                   {(m.steps ?? ['']).map((s, i) => (
                     <div key={i} className="row"><span className="settings-step-n">{i + 1}</span>
-                      <Input value={s} onChange={(e) => setM({ ...m, steps: m.steps.map((x, k) => (k === i ? e.target.value : x)) })} placeholder="Step text" />
-                      <Button size="sm" variant="ghost" iconOnly icon={X} aria-label="Remove step" onClick={() => setM({ ...m, steps: m.steps.filter((_, k) => k !== i) })} />
+                      <Input value={s} onChange={(e) => setM({ ...m, steps: m.steps.map((x, k) => (k === i ? e.target.value : x)) })} placeholder="Step text" aria-label={`Step ${i + 1} text`} />
+                      <Input className="mono settings-w150" value={m.targets?.[i] ?? ''} onChange={(e) => { const t = [...(m.targets ?? [])]; t[i] = e.target.value; setM({ ...m, targets: t }) }} placeholder="#element or .class" aria-label={`Step ${i + 1} points at`} />
+                      <Button size="sm" variant="ghost" iconOnly icon={X} aria-label="Remove step" onClick={() => setM({ ...m, steps: m.steps.filter((_, k) => k !== i), targets: (m.targets ?? []).filter((_, k) => k !== i) })} />
                     </div>
                   ))}
                   <div><Button size="sm" icon={Plus} onClick={() => setM({ ...m, steps: [...(m.steps ?? []), ''] })}>Add step</Button></div>
@@ -194,17 +156,17 @@ function Editor({ msg, onClose, onSave, onDelete, onReport }) {
             {['banner', 'popup', 'inapp', 'changelog'].includes(m.type) && (
               <div className="grid g2">
                 <Field label="Button label"><Input value={m.cta ?? ''} onChange={set('cta')} /></Field>
-                <Field label="Button action"><Select defaultValue="Open chat" options={['Open chat', 'Open URL', 'Collect email', 'Dismiss']} /></Field>
+                <Field label="Button action"><Select value={m.action ?? 'Open chat'} onChange={set('action')} options={['Open chat', 'Open URL', 'Collect email', 'Dismiss']} /></Field>
               </div>
             )}
-            {m.type === 'cart' && <div className="row between small"><span>Show cart items in the message</span><Switch on label="Show cart items" /></div>}
+            {m.type === 'cart' && <div className="row between small"><span>Show cart items in the message</span><Switch on={m.showCart !== false} onChange={set('showCart')} label="Show cart items" /></div>}
             {m.type === 'post' && <Field label="If the customer is not on the site" hint="WhatsApp needs an approved template."><Select value={m.via ?? 'Email'} onChange={set('via')} options={['Email', 'WhatsApp template: follow_up_after_chat', 'SMS', 'Do not send']} /></Field>}
           </div>
         )}
 
         {tab === 'audience' && (
           <div className="stack">
-            <div className="row between"><span className="small muted">Show to people who match</span><Segmented items={['All', 'Any']} /></div>
+            <div className="row between"><span className="small muted">Show to people who match</span><Segmented value={m.match ?? 'All'} onChange={set('match')} items={['All', 'Any']} /></div>
             {m.audience.map((c, i) => (
               <div key={i} className="settings-cond">
                 <Select value={c[0]} onChange={(e) => setCond(i, 0, e.target.value)} options={[...new Set([...FIELDS, c[0]])]} />
@@ -229,10 +191,11 @@ function Editor({ msg, onClose, onSave, onDelete, onReport }) {
                 </Field>
               )}
             </div>
+            <Field label="Goal" hint="Counted as converted when it happens within 24 hours. Shown in Reports › Visitors and proactive."><Select value={m.goal ?? 'None'} onChange={set('goal')} options={[...new Set(['None', 'Trial started', 'Order placed', 'Demo booked', 'Plan upgraded', 'Survey answered', 'Reply received', m.goal ?? 'None'])]} /></Field>
             <Field label="Frequency"><Select value={m.cap} onChange={set('cap')} options={[...new Set([...CAPS, m.cap])]} /></Field>
-            {['chat', 'cart'].includes(m.type) && <div className="row between small"><span>Only when agents are online</span><Switch on={m.online} label="Only when online" /></div>}
-            <div className="row between small"><span>Don’t show while a chat is open</span><Switch on label="Hide during chat" /></div>
-            <div className="row between small"><span>Stop after the person replies or converts</span><Switch on label="Stop on goal" /></div>
+            {['chat', 'cart'].includes(m.type) && <div className="row between small"><span>Only when agents are online</span><Switch on={!!m.online} onChange={set('online')} label="Only when online" /></div>}
+            <div className="row between small"><span>Don’t show while a chat is open</span><Switch on={m.hideInChat !== false} onChange={set('hideInChat')} label="Hide during chat" /></div>
+            <div className="row between small"><span>Stop after the person replies or converts</span><Switch on={m.stopOnGoal !== false} onChange={set('stopOnGoal')} label="Stop on goal" /></div>
             <div className="divider" />
             <Field label="Schedule">
               <Segmented value={m.schedule === 'Always' ? 'always' : 'range'} onChange={(v) => setM({ ...m, schedule: v === 'always' ? 'Always' : m.schedule === 'Always' ? '18 Nov – 30 Nov' : m.schedule })}
@@ -241,7 +204,7 @@ function Editor({ msg, onClose, onSave, onDelete, onReport }) {
             {m.schedule !== 'Always' && (
               <>
                 <Input value={m.schedule} onChange={set('schedule')} />
-                <Field label="Days"><ToggleChips items={['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']} initial={['Mon', 'Tue', 'Wed', 'Thu', 'Fri']} /></Field>
+                <Field label="Days"><ToggleChips items={['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']} value={m.days ?? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']} onChange={set('days')} /></Field>
               </>
             )}
           </div>
@@ -325,7 +288,9 @@ function SavedReplies() {
 export function Messaging() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const [list, setList] = useState(MESSAGES)
+  const [list, setList] = useStore(messagesStore)
+  const products = useProducts()
+  const limits = useDraft(limitsStore)
   const [status, setStatus] = useState('all')
   const [type, setType] = useState('All types')
   const [product, setProduct] = useState('All products')
@@ -347,10 +312,11 @@ export function Messaging() {
   const create = (t) => {
     setPicking(false)
     setOpen({ id: Date.now(), isNew: true, type: t, name: '', product: 'acme-crm', status: 'Draft', audience: [['Page URL', 'contains', '/']], trigger: ['Time on page', '30 s'], cap: CAPS[0], schedule: 'Always',
-      title: '', body: '', cta: '', steps: t === 'tour' ? ['', ''] : undefined, sender: 'Rafi Hasan', sent: 0, opened: 0, replied: 0 })
+      title: '', body: '', cta: '', steps: t === 'tour' ? ['', ''] : undefined, targets: t === 'tour' ? ['', ''] : undefined, goal: 'None', sender: 'Rafi Hasan', sent: 0, opened: 0, replied: 0, converted: 0 })
   }
   const save = (m) => {
-    const { isNew, ...clean } = m
+    const { isNew, ...rest } = m
+    const clean = { ...rest, name: rest.name.trim() }
     setList(isNew ? [clean, ...list] : list.map((x) => (x.id === m.id ? clean : x)))
     setOpen(null)
     toast(clean.status === 'Live' ? `“${clean.name}” is live` : clean.status === 'Scheduled' ? `“${clean.name}” is scheduled` : `“${clean.name}” saved as ${clean.status.toLowerCase()}`)
@@ -358,7 +324,7 @@ export function Messaging() {
 
   return (
     <>
-      <SettingsPage wide form={false} title="Messages & triggers" subtitle="Proactive messages shown to visitors and users based on who they are and what they do."
+      <SettingsPage wide drafts={limits} title="Messages & triggers" subtitle="Proactive messages shown to visitors and users based on who they are and what they do."
         actions={<>
           <Button icon={Radar} onClick={() => navigate('/inbox/visitors')}>Live visitors</Button>
           <Button icon={ChartColumn} onClick={() => navigate('/reports/visitors')}>Visitors report</Button>
@@ -373,7 +339,7 @@ export function Messaging() {
           <div className="ez-table-toolbar settings-toolbar">
             <Input icon={Search} placeholder="Search messages" value={q} onChange={(e) => setQ(e.target.value)} />
             <Select value={type} onChange={(e) => setType(e.target.value)} options={['All types', ...TYPES.map((t) => t.label)]} />
-            <Select value={product} onChange={(e) => setProduct(e.target.value)} options={['All products', ...ALL_PRODUCTS.map((p) => p.name)]} />
+            <Select value={product} onChange={(e) => setProduct(e.target.value)} options={['All products', ...products.map((p) => p.name)]} />
             <div className="grow" />
             <Segmented value={status} onChange={setStatus} items={[{ id: 'all', label: 'All' }, { id: 'Live', label: 'Live' }, { id: 'Scheduled', label: 'Scheduled' }, { id: 'Paused', label: 'Paused' }, { id: 'Draft', label: 'Drafts' }]} />
           </div>
@@ -382,9 +348,9 @@ export function Messaging() {
               <thead><tr><th>Message</th><th>Audience</th><th>Trigger</th><th style={{ textAlign: 'right' }}>Sent</th><th style={{ textAlign: 'right' }}>Opened</th><th style={{ textAlign: 'right' }}>Replied</th><th style={{ width: 90 }}>Status</th></tr></thead>
               <tbody>
                 {rows.map((m) => {
-                  const p = productById(m.product)
+                  const p = productById(m.product) ?? { name: 'No product', color: 'var(--border-default)' }
                   return (
-                    <tr key={m.id} className="clickable" onClick={() => setOpen(m)}>
+                    <tr key={m.id} className="clickable" onClick={() => setOpen(m)} {...rowKeys(() => setOpen(m))}>
                       <td>
                         <div className="ez-row-title">{m.name}</div>
                         <div className="row settings-gap10"><TypeLabel type={m.type} /><span className="row xs muted settings-gap4"><span className="settings-swatch settings-swatch--sm" style={{ background: p.color }} />{p.name}</span></div>
@@ -411,8 +377,8 @@ export function Messaging() {
         <Translation />
         <Group title="Global limits" desc="Applied on top of each message’s own frequency." pad>
           <div className="grid g2">
-            <Field label="Max proactive messages per person"><Select defaultValue="2 per day" options={['1 per day', '2 per day', '3 per day', 'No limit']} /></Field>
-            <Field label="Wait between messages"><Select defaultValue="10 minutes" options={['2 minutes', '10 minutes', '1 hour']} /></Field>
+            <Field label="Max proactive messages per person"><Select value={limits.value.max} onChange={(e) => limits.patch({ max: e.target.value })} options={['1 per day', '2 per day', '3 per day', 'No limit']} /></Field>
+            <Field label="Wait between messages"><Select value={limits.value.wait} onChange={(e) => limits.patch({ wait: e.target.value })} options={['2 minutes', '10 minutes', '1 hour']} /></Field>
           </div>
         </Group>
       </SettingsPage>
@@ -427,7 +393,7 @@ export function Messaging() {
           ))}
         </div>
       </Modal>
-      {open && <Editor key={open.id} msg={open} onClose={() => setOpen(null)} onSave={save} onReport={() => navigate('/reports/visitors')} onDelete={(id) => { toast(`“${open.name}” deleted`); setList(list.filter((m) => m.id !== id)); setOpen(null) }} />}
+      {open && <Editor key={open.id} msg={open} onClose={() => setOpen(null)} onSave={save} onReport={() => navigate(`/reports/visitors?m=${open.id}`)} onDelete={(id) => { const at = list.findIndex((m) => m.id === id); const gone = list[at]; setList(list.filter((m) => m.id !== id)); setOpen(null); toastUndo(`“${gone.name}” deleted`, () => messagesStore.set((l) => [...l.slice(0, at), gone, ...l.slice(at)])) }} />}
     </>
   )
 }

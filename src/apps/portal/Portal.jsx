@@ -10,12 +10,18 @@ import {
 import {
   Bell, Plus, Search, ChevronLeft, ChevronRight, Video, CalendarDays, Play, Paperclip, UserPlus, LogOut,
   CircleCheck, Circle, Clock, FileText, SquareKanban, Milestone, Sun, Moon, UserRound, Mail, ArrowRight,
-  ThumbsUp, ThumbsDown, X, Check, CalendarClock, Menu as MenuIcon, Inbox,
+  ThumbsUp, ThumbsDown, X, Check, CalendarClock, Menu as MenuIcon, Inbox, Pause, ArrowLeft, Users, ShieldCheck,
 } from 'lucide-react'
 import {
-  STATUS, REQUESTS, THREAD_1032, THREAD_1041, THREAD_1047, CARDS, MILESTONES, UPCOMING, PAST, KB_CATS, KB, CHANGELOG, CL_TONE,
-  NOTIFS, ME, TEAM, RESCHEDULE_SLOTS, TRANSCRIPTS,
+  STATUS, CARDS, MILESTONES, UPCOMING, PAST, CHANGELOG, CL_TONE,
+  NOTIFS, ME, RESCHEDULE_SLOTS, TRANSCRIPTS, portalRequests, portalThread,
 } from './data'
+import { CUSTOMERS } from '../../data/mock'
+import { useArticles, liveArticles, readMins, rateArticle, FEEDBACK_REASONS } from '../../data/articles'
+import { useRequests, addRequest as addDeskRequest, findRequest, logRequest, patchRequest } from '../../pages/tickets/store'
+import { useForms, formsOn, fieldShown, optsOf, patchForm, FORM_GROUPS } from '../../pages/tickets/forms'
+import { usePortalSettings, setPortalPeople, brandColor } from '../../pages/portal-admin/store'
+import { toast, toastUndo } from '../../pages/settings/toast'
 import './portal.css'
 
 const cx = (...a) => a.filter(Boolean).join(' ')
@@ -30,12 +36,26 @@ const BOOK_URL = () => dashUrl('/booking/demo?from=portal')
 const JOIN_URL = (room) => dashUrl(`/meeting/room?as=guest&m=${room}`)
 
 const NAV = [
-  { to: '/requests', label: 'Requests' },
-  { to: '/progress', label: 'Project progress' },
-  { to: '/meetings', label: 'Meetings' },
-  { to: '/help', label: 'Help center' },
-  { to: '/changelog', label: 'Changelog' },
+  { to: '/requests', label: 'Requests', key: 'req' },
+  { to: '/progress', label: 'Project progress', key: 'proj' },
+  { to: '/meetings', label: 'Meetings', key: 'meet' },
+  { to: '/help', label: 'Help center', key: 'kb' },
+  { to: '/changelog', label: 'Changelog', key: 'log' },
 ]
+/** Which sections this client sees: the admin's switches for everyone, then the settings for their company (Client portal › What clients see). */
+function accessFor(settings) {
+  const co = settings.companies.find((c) => c.company === ME.company) ?? {}
+  const on = settings.sections
+  return {
+    req: on.req, proj: on.proj && co.board !== 'Hidden', board: co.board !== 'Milestones only', boardName: co.boardName ?? `${ME.company} rollout`,
+    meet: on.meet, recordings: on.meet && co.meet !== false, kb: on.kb, log: on.log && co.log !== false, notif: on.notif, opts: settings.opts,
+  }
+}
+// The articles this portal shows: switched on for the client portal, for the products Rossi Labs can use.
+const PORTAL_PRODUCTS = ['Acme CRM', 'Acme Pay']
+const usePortalArticles = () => liveArticles(useArticles(), 'portal').filter((a) => PORTAL_PRODUCTS.includes(a.product))
+const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)
+const rowKeys = (fn) => ({ tabIndex: 0, onKeyDown: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); fn() } } })
 const TITLES = { requests: 'Requests', progress: 'Project progress', meetings: 'Meetings', help: 'Help center', changelog: 'Changelog', account: 'Account', 'sign-in': 'Sign in' }
 
 /* ================= design-system building blocks ================= */
@@ -75,12 +95,11 @@ const Textarea = ({ className, ...rest }) => <textarea className={cx('vela-input
 const Select = ({ options, id, ...rest }) => (
   <span className="vela-select-wrap"><select id={id} className="vela-input" {...rest}>{options.map((o) => <option key={o}>{o}</option>)}</select></span>
 )
-function Toggle({ on: initial, label }) {
-  const [on, setOn] = useState(initial)
+function Toggle({ on, onChange, label }) {
   return (
     <label className="vela-switch portal-pref">
       <span className="portal-grow">{label}</span>
-      <input type="checkbox" checked={on} onChange={() => setOn(!on)} />
+      <input type="checkbox" checked={on} onChange={() => onChange(!on)} />
       <span className="vela-switch__track" aria-hidden="true" />
     </label>
   )
@@ -196,17 +215,25 @@ function useTheme() {
 export default function Portal() {
   const [theme, setTheme] = useTheme()
   const loc = useLocation()
+  const { brand } = usePortalSettings()
   useEffect(() => {
     const seg = loc.pathname.split('/')[1]
-    document.title = `${TITLES[seg] ?? 'Client portal'} · Acme`
-    window.scrollTo(0, 0)
-  }, [loc.pathname])
+    document.title = `${TITLES[seg] ?? 'Client portal'} · ${brand.name || 'Acme'}`
+  }, [loc.pathname, brand.name])
+  useEffect(() => { window.scrollTo(0, 0) }, [loc.pathname])
+  // Brand colour from Client portal › Branding.
+  const color = brandColor(brand)
+  useEffect(() => {
+    const root = document.documentElement
+    if (color) { root.style.setProperty('--color-primary', color); root.style.setProperty('--color-primary-hover', color); root.style.setProperty('--text-link', color) }
+    else ['--color-primary', '--color-primary-hover', '--text-link'].forEach((v) => root.style.removeProperty(v))
+  }, [color])
 
   return (
     <Routes>
       <Route path="/sign-in" element={<SignIn theme={theme} setTheme={setTheme} />} />
       <Route element={<Layout theme={theme} setTheme={setTheme} />}>
-        <Route index element={<Navigate to="/requests" replace />} />
+        <Route index element={<Home />} />
         <Route path="requests" element={<Requests />} />
         <Route path="requests/:id" element={<RequestDetail />} />
         <Route path="progress" element={<ProjectProgress />} />
@@ -222,14 +249,35 @@ export default function Portal() {
 }
 
 /* ---------- shell ---------- */
-function Brand({ to = '/requests' }) {
+function Brand({ to = '/' }) {
+  const { brand } = usePortalSettings()
   return (
-    <Link to={to} className="portal-brand" aria-label="Acme client portal home">
-      <span className="ez-workspace__logo" aria-hidden="true">A</span>
-      <span className="portal-brand-name">Acme</span>
-      <span className="portal-brand-sub">Client portal</span>
+    <Link to={to} className="portal-brand" aria-label={`${brand.name || 'Client portal'} home`}>
+      {brand.logo ? <img src={brand.logo} alt="" className="ez-workspace__logo portal-brand-logo" /> : <span className="ez-workspace__logo" aria-hidden="true">A</span>}
+      <span className="portal-brand-name">{brand.name || 'Client portal'}</span>
     </Link>
   )
+}
+
+/** Shown to the agent who opened the portal from the dashboard. The link goes back to the portal settings. */
+function PreviewBar() {
+  return (
+    <div className="portal-preview-bar">
+      <a href={dashUrl('/portal-admin/access')}><ArrowLeft size={14} aria-hidden="true" />Back to dashboard</a>
+      <span>Preview as {ME.name} · {ME.company}</span>
+    </div>
+  )
+}
+const PoweredBy = () => (usePortalSettings().brand.hidePowered ? null : <span>Powered by EzyDesk</span>)
+
+/** "/" goes to the first section the client can see. */
+function Home() {
+  const { access } = useOutletContext()
+  const first = NAV.find((n) => access[n.key])
+  return <Navigate to={first ? first.to : '/account'} replace />
+}
+function Unavailable({ what }) {
+  return <div className="vela-card"><Empty icon={Inbox} title={`${what} is not available`} action={<Btn to="/">Back to the portal</Btn>}>Acme has not switched this section on for {ME.company}.</Empty></div>
 }
 
 function ThemeToggle({ theme, setTheme }) {
@@ -244,24 +292,31 @@ function ThemeToggle({ theme, setTheme }) {
 
 function Layout({ theme, setTheme }) {
   const nav = useNavigate()
-  const [requests, setRequests] = useState(REQUESTS)
+  const settings = usePortalSettings()
+  const access = accessFor(settings)
+  const rows = useRequests()
+  // Same requests as the desk (shared store). "Whole company" off: only the signed-in person's own.
+  const requests = portalRequests(rows, ME.company).filter((r) => access.opts.company || r.requester === ME.name || r.participants.includes(ME.name))
   const [notifs, setNotifs] = useState(NOTIFS)
   const [upcoming, setUpcoming] = useState(UPCOMING)
+  const [prefs, setPrefs] = useState({ replies: true, status: true, meetings: true, releases: false })
   const [invite, setInvite] = useState(false)
   const [mobileNav, setMobileNav] = useState(false)
   const loc = useLocation()
   useEffect(() => setMobileNav(false), [loc.pathname])
   const unread = notifs.filter((n) => n.unread).length
+  const team = settings.people.filter((p) => p.company === ME.company && p.status !== 'Disabled')
+  const canInvite = settings.access.adminsInvite
 
   const ctx = {
-    requests, upcoming, setUpcoming, openInvite: () => setInvite(true), theme, setTheme,
-    addRequest: (r) => { setRequests((l) => [r, ...l]) },
-    updateRequest: (id, patch) => setRequests((l) => l.map((r) => (r.id === id ? { ...r, ...patch } : r))),
+    requests, access, team, canInvite, upcoming, setUpcoming, prefs, setPrefs, openInvite: () => setInvite(true), theme, setTheme,
     signOut: () => nav('/sign-in'),
   }
+  const links = NAV.filter((n) => access[n.key])
 
   return (
     <div className="portal">
+      <PreviewBar />
       <header className="portal-head">
         <div className="portal-head-in">
           <button type="button" className="vela-iconbtn portal-burger" aria-label="Menu" aria-expanded={mobileNav} aria-controls="portal-nav" onClick={() => setMobileNav((o) => !o)}>
@@ -269,11 +324,11 @@ function Layout({ theme, setTheme }) {
           </button>
           <Brand />
           <nav id="portal-nav" className={cx('portal-nav', mobileNav && 'portal-nav--open')} aria-label="Portal">
-            {NAV.map((n) => <NavLink key={n.to} to={n.to} className="vela-tab portal-nav-link">{n.label}</NavLink>)}
+            {links.map((n) => <NavLink key={n.to} to={n.to} className="vela-tab portal-nav-link">{n.label}</NavLink>)}
           </nav>
           <div className="portal-head-actions">
             <ThemeToggle theme={theme} setTheme={setTheme} />
-            <Pop width={340} label="Notifications" trigger={({ open, toggle }) => (
+            {access.notif && <Pop width={340} label="Notifications" trigger={({ open, toggle }) => (
               <button type="button" className="vela-iconbtn portal-bell" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} aria-expanded={open} onClick={toggle}>
                 <Bell aria-hidden="true" />{unread > 0 && <span className="ez-unread-dot portal-bell-dot" aria-hidden="true" />}
               </button>
@@ -290,7 +345,8 @@ function Layout({ theme, setTheme }) {
                   <span className="ez-row__time">{n.time}</span>
                 </button>
               ))}
-            </Pop>
+              {notifs.length === 0 && <div className="portal-menu-head ez-meta">No notifications yet.</div>}
+            </Pop>}
             <Pop width={248} label="Account" trigger={({ open, toggle }) => (
               <button type="button" className="portal-me" aria-label="Account menu" aria-expanded={open} onClick={toggle}>
                 <Avatar name={ME.name} />
@@ -299,10 +355,7 @@ function Layout({ theme, setTheme }) {
             )}>
               <div className="portal-menu-head ez-meta">{ME.email}</div>
               <button type="button" role="menuitem" data-close className="ez-menu__item" onClick={() => nav('/account')}><UserRound aria-hidden="true" />Account</button>
-              <button type="button" role="menuitem" data-close className="ez-menu__item" onClick={() => setInvite(true)}><UserPlus aria-hidden="true" />Invite teammates</button>
-              <button type="button" role="menuitem" data-close className="ez-menu__item" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-                {theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}{theme === 'dark' ? 'Light theme' : 'Dark theme'}
-              </button>
+              {canInvite && <button type="button" role="menuitem" data-close className="ez-menu__item" onClick={() => setInvite(true)}><UserPlus aria-hidden="true" />Invite teammates</button>}
               <div className="ez-menu__sep" />
               <button type="button" role="menuitem" data-close className="ez-menu__item" onClick={ctx.signOut}><LogOut aria-hidden="true" />Sign out</button>
             </Pop>
@@ -315,11 +368,11 @@ function Layout({ theme, setTheme }) {
       <footer className="portal-foot">
         <div className="portal-foot-in">
           <span>© 2026 Acme Inc.</span>
-          <span className="portal-foot-links"><Link to="/help">Help center</Link><Link to="/changelog">Changelog</Link><a href={BOOK_URL()}>Book a call</a></span>
-          <span>Powered by EzyDesk</span>
+          <span className="portal-foot-links">{access.kb && <Link to="/help">Help center</Link>}{access.log && <Link to="/changelog">Changelog</Link>}{access.meet && <a href={BOOK_URL()}>Book a call</a>}</span>
+          <PoweredBy />
         </div>
       </footer>
-      <InviteModal open={invite} onClose={() => setInvite(false)} />
+      <InviteModal open={invite} onClose={() => setInvite(false)} team={team} domains={settings.access.domains} />
     </div>
   )
 }
@@ -336,19 +389,25 @@ function PageTitle({ title, sub, children }) {
 /* ---------- sign in (magic link) ---------- */
 function SignIn({ theme, setTheme }) {
   const nav = useNavigate()
+  const { brand, signin } = usePortalSettings()
   const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  // Which way to sign in follows Client portal › Client access › Sign-in.
+  const [way, setWay] = useState('magic')
+  const mode = !signin.magic ? 'password' : !signin.password ? 'magic' : way
   const [sent, setSent] = useState(false)
   const [resent, setResent] = useState(false)
-  const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+  const valid = emailOk(email.trim()) && (mode === 'magic' || password.length > 0)
+  const submit = (e) => { e.preventDefault(); if (!valid) return; if (mode === 'magic') setSent(true); else nav('/') }
   return (
     <div className="portal-auth">
       <div className="portal-auth-top"><Brand to="/sign-in" /><ThemeToggle theme={theme} setTheme={setTheme} /></div>
       <div className="vela-card portal-auth-card">
         {!sent ? (
-          <form onSubmit={(e) => { e.preventDefault(); if (valid) setSent(true) }} className="portal-stack">
+          <form onSubmit={submit} className="portal-stack">
             <div>
-              <h1 className="portal-auth-title">Sign in to your client portal</h1>
-              <p className="portal-muted">Track your requests, project progress and meetings with Acme.</p>
+              <h1 className="portal-auth-title">Sign in to {brand.name || 'your client portal'}</h1>
+              <p className="portal-muted">{brand.welcome}</p>
             </div>
             <div className="vela-field">
               <label className="vela-field__label" htmlFor="portal-email">Work email</label>
@@ -357,8 +416,17 @@ function SignIn({ theme, setTheme }) {
                 <input id="portal-email" type="email" className="vela-input vela-input--has-icon" placeholder="you@company.com" value={email} autoFocus onChange={(e) => setEmail(e.target.value)} />
               </div>
             </div>
-            <button type="submit" className="vela-btn vela-btn--primary vela-btn--full" disabled={!valid}>Email me a sign-in link</button>
-            <p className="ez-meta portal-wrap">No password needed. We send a one-time link that expires in 15 minutes.</p>
+            {mode === 'password' && (
+              <div className="vela-field">
+                <label className="vela-field__label" htmlFor="portal-password">Password</label>
+                <input id="portal-password" type="password" className="vela-input" value={password} onChange={(e) => setPassword(e.target.value)} />
+              </div>
+            )}
+            <button type="submit" className="vela-btn vela-btn--primary vela-btn--full" disabled={!valid}>{mode === 'magic' ? 'Email me a sign-in link' : 'Sign in'}</button>
+            {mode === 'magic'
+              ? <p className="ez-meta portal-wrap">No password needed. We send a one-time link that expires in 15 minutes.</p>
+              : signin.twofa && <p className="ez-meta portal-wrap">Company admins are asked for a 6-digit code after the password.</p>}
+            {signin.magic && signin.password && <Btn variant="link" size="sm" onClick={() => setWay(mode === 'magic' ? 'password' : 'magic')}>{mode === 'magic' ? 'Sign in with a password instead' : 'Email me a sign-in link instead'}</Btn>}
           </form>
         ) : (
           <div className="portal-stack">
@@ -368,10 +436,10 @@ function SignIn({ theme, setTheme }) {
               <p className="portal-muted">We sent a sign-in link to <b className="portal-strong">{email.trim()}</b>.</p>
             </div>
             <div className="portal-mail">
-              <div className="ez-meta">From Acme &lt;portal@acme.com&gt; · just now</div>
-              <div className="ez-row-title portal-wrap">Your sign-in link for the Acme client portal</div>
+              <div className="ez-meta">From Acme &lt;{brand.from}&gt; · just now</div>
+              <div className="ez-row-title portal-wrap">Your sign-in link for {brand.name || 'the client portal'}</div>
               <p className="portal-muted portal-small">Click the button below to sign in. If you did not ask for this, you can ignore this email.</p>
-              <Btn variant="primary" icon={ArrowRight} onClick={() => nav('/requests')}>Sign in to Acme</Btn>
+              <Btn variant="primary" icon={ArrowRight} onClick={() => nav('/')}>Sign in to Acme</Btn>
             </div>
             <div className="portal-row portal-between">
               <Btn variant="link" size="sm" onClick={() => { setSent(false); setResent(false) }}>Use a different email</Btn>
@@ -381,29 +449,44 @@ function SignIn({ theme, setTheme }) {
           </div>
         )}
       </div>
-      <div className="ez-meta portal-auth-foot">Need access? Ask your company admin to invite you. · Powered by EzyDesk</div>
+      <div className="ez-meta portal-auth-foot">Need access? Ask your company admin to invite you.{!brand.hidePowered && ' · Powered by EzyDesk'}</div>
     </div>
   )
 }
 
 /* ---------- requests ---------- */
+const SCOPES = [{ id: 'mine', label: 'My requests' }, { id: 'cc', label: 'Requests I’m CC’d on' }, { id: 'org', label: 'Organization requests' }]
+const STATUS_FILTER = ['Open requests', 'Resolved requests', 'Any status']
+const STATUS_KEYS = ['open', 'resolved', 'any']
+
 function Requests() {
-  const { requests, addRequest } = useOutletContext()
+  const { requests, access } = useOutletContext()
   const [params, setParams] = useSearchParams()
-  const filter = params.get('view') || 'open'
+  const scopes = SCOPES.filter((t) => t.id !== 'org' || access.opts.company)
+  const scope = scopes.some((t) => t.id === params.get('scope')) ? params.get('scope') : 'mine'
+  // ?view=resolved|all still works (older links).
+  const status = params.get('status') || (params.get('view') === 'resolved' ? 'resolved' : params.get('view') === 'all' ? 'any' : 'open')
   const creating = params.get('new') === '1'
   const nav = useNavigate()
-  const setFilter = (v) => setParams(v === 'open' ? {} : { view: v }, { replace: true })
-  const closeNew = () => { const p = new URLSearchParams(params); p.delete('new'); p.delete('subject'); setParams(p, { replace: true }) }
+  const setQuery = (patch) => {
+    const p = new URLSearchParams(params); p.delete('view')
+    Object.entries(patch).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)))
+    setParams(p, { replace: true })
+  }
+  const closeNew = () => setQuery({ new: null, subject: null })
 
-  const rows = requests.filter((r) => filter === 'all' || (filter === 'open' ? r.status !== 'resolved' : r.status === 'resolved'))
-  const waiting = requests.filter((r) => r.status === 'waiting')
+  const inScope = requests.filter((r) => (scope === 'mine' ? r.requester === ME.name : scope === 'cc' ? r.participants.includes(ME.name) : true))
+  const rows = inScope.filter((r) => status === 'any' || (status === 'open' ? r.status !== 'resolved' : r.status === 'resolved'))
+  const waiting = requests.filter((r) => r.status === 'waiting' && (r.requester === ME.name || r.participants.includes(ME.name)))
+  const canCreate = access.opts.newRequests
+  const statusLabel = STATUS_FILTER[Math.max(0, STATUS_KEYS.indexOf(status))]
+  if (!access.req) return <Unavailable what="Requests" />
   return (
     <>
-      <PageTitle title="Requests" sub="Everything you and your team have asked Acme.">
-        <Btn variant="primary" icon={Plus} onClick={() => setParams({ ...Object.fromEntries(params), new: '1' })}>New request</Btn>
+      <PageTitle title="Requests" sub={access.opts.company ? `Everything ${ME.company} has asked Acme.` : 'Everything you have asked Acme.'}>
+        {canCreate && <Btn variant="primary" icon={Plus} onClick={() => setQuery({ new: '1' })}>New request</Btn>}
       </PageTitle>
-      {waiting.length > 0 && filter !== 'resolved' && (
+      {waiting.length > 0 && status !== 'resolved' && (
         <div className="vela-alert vela-alert--warning portal-callout" role="status">
           <span className="vela-alert__icon"><Clock aria-hidden="true" /></span>
           <span className="portal-grow"><b>#{waiting[0].id} is waiting for your reply.</b> <span className="portal-muted">{waiting[0].by} asked a question {waiting[0].updated.toLowerCase()}.</span></span>
@@ -412,22 +495,23 @@ function Requests() {
       )}
       <div className="portal-section">
         <div className="portal-tabbar">
-          <Tabs label="Request views" value={filter} onChange={setFilter} items={[{ id: 'open', label: 'Open' }, { id: 'resolved', label: 'Resolved' }, { id: 'all', label: 'All' }]} />
-          <span className="ez-meta portal-hide-sm">Requests from {ME.company}</span>
+          <Tabs label="Whose requests" value={scope} onChange={(v) => setQuery({ scope: v === 'mine' ? null : v })} items={scopes} />
+          <div className="portal-status-sel"><Select aria-label="Status" options={STATUS_FILTER} value={statusLabel} onChange={(e) => { const k = STATUS_KEYS[STATUS_FILTER.indexOf(e.target.value)]; setQuery({ status: k === 'open' ? null : k }) }} /></div>
         </div>
         <div className="ez-table-wrap">
           {rows.length ? (
             <>
               <div className="ez-table-scroll portal-req-table">
                 <table className="ez-table">
-                  <thead><tr><th>Request</th><th>Product</th><th>Status</th><th>Updated by</th><th className="portal-num-th">Last update</th></tr></thead>
+                  <thead><tr><th>Request</th>{scope !== 'mine' && <th>Requester</th>}<th>Product</th><th>Status</th><th>Last reply by</th><th className="portal-num-th">Last update</th></tr></thead>
                   <tbody>
                     {rows.map((r) => (
-                      <tr key={r.id} className="portal-click" onClick={() => nav(`/requests/${r.id}`)}>
-                        <td className="portal-subject-cell"><span className="ez-table__id">#{r.id}</span><Link to={`/requests/${r.id}`} className="portal-subject" onClick={(e) => e.stopPropagation()}>{r.subject}</Link></td>
+                      <tr key={r.id} className="portal-click" onClick={() => nav(`/requests/${r.id}`)} {...rowKeys(() => nav(`/requests/${r.id}`))}>
+                        <td className="portal-subject-cell"><span className="ez-table__id">#{r.id}</span><Link to={`/requests/${r.id}`} className="portal-subject" tabIndex={-1} onClick={(e) => e.stopPropagation()}>{r.subject}</Link></td>
+                        {scope !== 'mine' && <td className="portal-muted">{r.requester === ME.name ? 'You' : r.requester}</td>}
                         <td><Product name={r.product} /></td>
                         <td><Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge></td>
-                        <td className="portal-muted">{r.by}</td>
+                        <td className="portal-muted">{r.by === ME.name ? 'You' : r.by}</td>
                         <td className="ez-num">{r.updated}</td>
                       </tr>
                     ))}
@@ -439,21 +523,29 @@ function Requests() {
                   <Link key={r.id} to={`/requests/${r.id}`} className="ez-row portal-req-row">
                     <div className="ez-row__body">
                       <div className="ez-row-title">{r.subject}</div>
-                      <div className="ez-meta"><span className="ez-mono">#{r.id}</span> · {r.product} · {r.updated}</div>
+                      <div className="ez-meta"><span className="ez-mono">#{r.id}</span> · {scope !== 'mine' ? `${r.requester === ME.name ? 'You' : r.requester} · ` : ''}{r.updated}</div>
                     </div>
                     <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>
                   </Link>
                 ))}
               </div>
             </>
-          ) : <Empty title="Nothing here">No requests in this view.</Empty>}
+          ) : <Empty title={scope === 'cc' ? 'Nobody has copied you in yet' : status === 'resolved' ? 'No resolved requests' : 'No open requests'}
+            action={canCreate && scope !== 'cc' ? <Btn icon={Plus} onClick={() => setQuery({ new: '1' })}>New request</Btn> : undefined}>
+            {scope === 'cc' ? 'Requests a teammate adds you to show here.' : status === 'resolved' ? 'Requests you or Acme mark as resolved show here.' : 'Ask the Acme team anything. They reply here and by email.'}</Empty>}
         </div>
       </div>
-      <NewRequestModal open={creating} initialSubject={params.get('subject') || ''} onClose={closeNew}
-        onCreate={({ subject, product, description }) => {
-          const id = Math.max(...requests.map((r) => r.id)) + 1
-          addRequest({ id, subject, product, status: 'open', updated: 'Just now', by: 'You', opened: '17 Nov', description })
-          nav(`/requests/${id}`)
+      <NewRequestModal open={creating && canCreate} initialSubject={params.get('subject') || ''} onClose={closeNew}
+        onCreate={({ subject, product, description, priority, files, form, facts }) => {
+          // Goes to the desk's request list (shared store): same number there and here.
+          const r = addDeskRequest({
+            subject, product: form?.product ?? product, priority, category: form?.category ?? 'General', contact: CUSTOMERS.find((c) => c.email === ME.email), assignee: null, source: form ? `Portal · ${form.name}` : 'Portal', isNew: true,
+            body: description || undefined, files: files.length ? files : undefined, facts: facts.length ? facts : undefined,
+            approval: form?.approval?.on ? { by: form.approval.by, state: 'Waiting', form: form.name } : undefined,
+            sla: { label: priority === 'Urgent' ? '30m' : priority === 'High' ? '1h' : '4h', kind: 'First reply' },
+          })
+          if (form) patchForm(form.id, { subs: (form.subs ?? 0) + 1 })
+          nav(`/requests/${r.id}`)
         }} />
     </>
   )
@@ -461,27 +553,43 @@ function Requests() {
 
 function RequestDetail() {
   const { id } = useParams()
-  const { requests, updateRequest } = useOutletContext()
+  const { requests, access } = useOutletContext()
   const r = requests.find((x) => String(x.id) === id)
+  if (!access.req) return <Unavailable what="Requests" />
   if (!r) return <NotFound what="request" back="/requests" backLabel="all requests" />
-  return <RequestThread key={r.id} r={r} update={(patch) => updateRequest(r.id, patch)} />
+  return <RequestThread key={r.id} r={r} access={access} />
 }
 
-function RequestThread({ r, update }) {
-  const base = r.id === 1041 ? THREAD_1041 : r.id === 1047 ? THREAD_1047 : r.id === 1032 ? THREAD_1032 : [
-    { id: 1, who: ME.name, you: true, time: r.updated === 'Just now' ? 'Just now' : `${r.opened}, 09:12`, text: r.description || `${r.subject}. Details are in the attached screenshot.` },
-    ...(r.status === 'resolved' ? [{ id: 2, who: r.agent, role: 'Acme Support', time: r.updated, text: 'This is done on our side. Let us know if anything else comes up.' }, { id: 3, sys: true, time: r.updated, text: 'Request marked as resolved' }] : []),
-  ]
-  const [msgs, setMsgs] = useState(base)
+function RequestThread({ r, access }) {
+  // The conversation is the desk's (shared store): replies from either side show on both.
+  const desk = findRequest(r.id)
+  const msgs = portalThread(desk, ME.name)
+  const { team } = useOutletContext()
   const [draft, setDraft] = useState('')
   const [files, setFiles] = useState([])
   const [closing, setClosing] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [csatNote, setCsatNote] = useState(r.csatComment ?? '')
+  // Participants (Jira Service Management): teammates the client adds to one request. They see it and get its emails.
+  const people = [r.requester, ...r.participants]
+  const addable = team.filter((p) => p.status === 'Active' && !people.includes(p.name))
+  const addPerson = (name) => { logRequest(r.id, { kind: 'event', pub: true, text: `${ME.name} added ${name} to this request` }, { participants: [...r.participants, name] }); setAdding(false) }
+  const removePerson = (name) => {
+    const before = r.participants
+    logRequest(r.id, { kind: 'event', pub: true, text: `${ME.name} removed ${name} from this request` }, { participants: before.filter((x) => x !== name) })
+    toastUndo(`${name} removed from #${r.id}`, () => patchRequest(r.id, { participants: before }))
+  }
+  // Satisfaction rating on the desk's scale (Good / Bad), changeable until the request is closed.
+  const rate = (csat) => { logRequest(r.id, { kind: 'event', text: `${ME.name} rated this request ${csat}` }, { csat, csatBy: ME.name }); toast(csat === 'Good' ? 'Thanks for rating us' : 'Thanks. Tell us what went wrong below.') }
+  const saveCsatNote = () => { patchRequest(r.id, { csatComment: csatNote.trim() || undefined }); toast('Comment sent to the Acme team') }
   const send = () => {
     if (!draft.trim() && !files.length) return
-    setMsgs((m) => [...m, { id: Date.now(), who: ME.name, you: true, time: 'Just now', text: draft.trim(), files }])
+    logRequest(r.id, { kind: 'customer', who: ME.name, text: draft.trim(), files: files.length ? files : undefined },
+      desk.status === 'Pending customer' ? { status: 'Open', sla: { label: '4h', kind: 'Next reply' } } : {})
     setDraft(''); setFiles([])
-    update({ updated: 'Just now', by: 'You', ...(r.status === 'waiting' ? { status: 'open' } : {}) })
   }
+  const resolve = () => { logRequest(r.id, { kind: 'event', pub: true, text: `Marked as resolved by ${ME.name}` }, { status: 'Resolved', sla: { label: 'Met', tone: 'ok', kind: 'Resolution' } }); setClosing(false) }
+  const reopen = () => logRequest(r.id, { kind: 'event', pub: true, text: `Reopened by ${ME.name}` }, { status: 'Open', sla: { label: '4h', kind: 'Next reply' } })
   const st = STATUS[r.status]
   return (
     <>
@@ -493,6 +601,7 @@ function RequestThread({ r, update }) {
       <div className="portal-detail">
         <section className="vela-card portal-thread-card" aria-label="Conversation">
           <div className="portal-thread">
+            {msgs.length === 0 && <p className="portal-muted portal-small">No messages yet.</p>}
             {msgs.map((m) => m.sys ? (
               <div key={m.id} className="ez-event"><SquareKanban aria-hidden="true" />{m.text}<span className="ez-mono">· {m.time}</span></div>
             ) : (
@@ -525,7 +634,7 @@ function RequestThread({ r, update }) {
           ) : (
             <div className="portal-reply portal-row portal-between">
               <span className="portal-muted portal-small">This request is resolved. You can reopen it within 7 days.</span>
-              <Btn size="sm" onClick={() => { update({ status: 'open', updated: 'Just now', by: 'You' }); setMsgs((m) => [...m, { id: Date.now(), sys: true, time: 'Just now', text: 'You reopened this request' }]) }}>Reopen request</Btn>
+              <Btn size="sm" onClick={reopen}>Reopen request</Btn>
             </div>
           )}
         </section>
@@ -534,13 +643,46 @@ function RequestThread({ r, update }) {
             <dl className="ez-facts">
               <dt>Status</dt><dd><Badge tone={st.tone}>{st.label}</Badge></dd>
               <dt>Product</dt><dd><Product name={r.product} /></dd>
-              <dt>Requester</dt><dd>{ME.name}</dd>
-              <dt>Handled by</dt><dd>{r.agent || 'Acme Support team'}</dd>
+              <dt>Requester</dt><dd>{r.requester === ME.name ? `${r.requester} (you)` : r.requester}</dd>
+              <dt>Handled by</dt><dd>{(access.opts.assignee && r.agent) || 'Acme Support team'}</dd>
               <dt>Opened</dt><dd className="ez-mono">{r.opened}</dd>
             </dl>
+            {r.status === 'approval' && <p className="ez-meta portal-wrap portal-gap-t portal-note"><ShieldCheck size={14} aria-hidden="true" />Waiting for approval from Acme ({r.approval.by}). Work starts once it is approved.</p>}
             {r.status !== 'resolved' && <div className="portal-card-action"><Btn size="sm" icon={CircleCheck} onClick={() => setClosing(true)}>Mark as resolved</Btn></div>}
           </Card>
-          {r.card && (
+          {access.opts.participants !== false && (
+            <Card title="People on this request">
+              <ul className="portal-people">
+                {people.map((n) => (
+                  <li key={n} className="portal-row"><Avatar name={n} /><span className="portal-grow">{n === ME.name ? `${n} (you)` : n}{n === r.requester && <span className="ez-meta"> · requester</span>}</span>
+                    {n !== r.requester && r.status !== 'resolved' && <button type="button" className="vela-iconbtn vela-iconbtn--sm" aria-label={`Remove ${n}`} onClick={() => removePerson(n)}><X aria-hidden="true" /></button>}</li>
+                ))}
+              </ul>
+              {r.status !== 'resolved' && (adding ? (
+                <div className="portal-stack portal-gap-t">
+                  {addable.length ? addable.map((p) => <Btn key={p.name} size="sm" variant="ghost" icon={UserPlus} onClick={() => addPerson(p.name)} className="portal-start">{p.name}</Btn>)
+                    : <p className="ez-meta portal-wrap">Everyone on your team is already here.</p>}
+                  <Btn size="sm" variant="link" onClick={() => setAdding(false)}>Cancel</Btn>
+                </div>
+              ) : <div className="portal-card-action"><Btn size="sm" icon={Users} onClick={() => setAdding(true)}>Add people</Btn></div>)}
+            </Card>
+          )}
+          {r.status === 'resolved' && access.opts.csat !== false && (
+            <Card title="How did we do?">
+              <div className="portal-row">
+                <Btn size="sm" icon={ThumbsUp} variant={r.csat === 'Good' ? 'primary' : 'secondary'} aria-pressed={r.csat === 'Good'} disabled={r.closed} onClick={() => rate('Good')}>Good</Btn>
+                <Btn size="sm" icon={ThumbsDown} variant={r.csat === 'Bad' ? 'primary' : 'secondary'} aria-pressed={r.csat === 'Bad'} disabled={r.closed} onClick={() => rate('Bad')}>Bad</Btn>
+              </div>
+              {r.csat && !r.closed && (
+                <div className="portal-stack portal-gap-t">
+                  <Field label="Comment (optional)"><Textarea value={csatNote} onChange={(e) => setCsatNote(e.target.value)} placeholder={r.csat === 'Good' ? 'What went well?' : 'What could we do better?'} /></Field>
+                  <Btn size="sm" onClick={saveCsatNote} disabled={(csatNote.trim() || undefined) === r.csatComment}>Send comment</Btn>
+                </div>
+              )}
+              <p className="ez-meta portal-wrap portal-gap-t">{r.closed ? 'This request is closed, so the rating can no longer change.' : 'You can change your rating until the request is closed.'}</p>
+            </Card>
+          )}
+          {r.card && access.opts.card && (
             <Card title="Linked work">
               <p className="ez-meta portal-wrap portal-gap-b">Acme’s engineering progress on this request</p>
               <ol className="portal-steps">
@@ -550,7 +692,7 @@ function RequestThread({ r, update }) {
                   return <li key={s} className={cx('portal-step', done && 'done', i === cur && 'cur')} aria-current={i === cur ? 'step' : undefined}><span aria-hidden="true" />{s}</li>
                 })}
               </ol>
-              <Btn variant="link" size="sm" to="/progress" className="portal-gap-t">See project board<ChevronRight aria-hidden="true" /></Btn>
+              {access.proj && <Btn variant="link" size="sm" to="/progress" className="portal-gap-t">See project progress<ChevronRight aria-hidden="true" /></Btn>}
             </Card>
           )}
         </div>
@@ -559,28 +701,113 @@ function RequestThread({ r, update }) {
         desc={`Acme will close #${r.id}. You can reopen it within 7 days if anything comes up again.`}
         footer={<>
           <Btn onClick={() => setClosing(false)}>Keep open</Btn>
-          <Btn variant="primary" onClick={() => { update({ status: 'resolved', updated: 'Just now', by: 'You' }); setMsgs((m) => [...m, { id: Date.now(), sys: true, time: 'Just now', text: 'You marked this request as resolved' }]); setClosing(false) }}>Mark as resolved</Btn>
+          <Btn variant="primary" onClick={resolve}>Mark as resolved</Btn>
         </>} />
     </>
   )
 }
 
+/** The request type picker: live forms for the client portal, grouped (Requests › Forms). */
+function FormSelect({ id, forms, value, onChange }) {
+  return (
+    <span className="vela-select-wrap">
+      <select id={id} className="vela-input" value={value} onChange={(e) => onChange(e.target.value)}>
+        {FORM_GROUPS.map((g) => {
+          const list = forms.filter((f) => f.group === g)
+          return list.length ? <optgroup key={g} label={g}>{list.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</optgroup> : null
+        })}
+        {forms.filter((f) => !FORM_GROUPS.includes(f.group)).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+      </select>
+    </span>
+  )
+}
+
+const Choice = ({ id, options, value, onChange }) => (
+  <span className="vela-select-wrap"><select id={id} className="vela-input" value={value} onChange={(e) => onChange(e.target.value)}><option value="">Choose…</option>{options.map((o) => <option key={o}>{o}</option>)}</select></span>
+)
+const STOP = ['with', 'that', 'this', 'from', 'have', 'what', 'when', 'your', 'does', 'about', 'into', 'after', 'there', 'they', 'them', 'need', 'help', 'please', 'acme', 'some', 'cannot']
+const words = (t) => t.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3 && !STOP.includes(w))
+
 function NewRequestModal({ open, onClose, onCreate, initialSubject }) {
+  const forms = formsOn(useForms(), 'Client portal')
+  const articles = usePortalArticles()
+  const [formId, setFormId] = useState('')
   const [subject, setSubject] = useState(initialSubject)
   const [product, setProduct] = useState('Acme CRM')
+  const [priority, setPriority] = useState('Normal')
   const [description, setDescription] = useState('')
-  useEffect(() => { if (open) setSubject(initialSubject) }, [open, initialSubject])
-  const submit = () => { onCreate({ subject: subject.trim(), product, description: description.trim() }); setSubject(''); setDescription('') }
+  const [answers, setAnswers] = useState({})
+  const [files, setFiles] = useState([])
+  useEffect(() => { if (open) { setSubject(initialSubject); setFormId((id) => id || forms[0]?.id || '') } }, [open, initialSubject]) // eslint-disable-line react-hooks/exhaustive-deps
+  const form = forms.find((f) => f.id === formId) ?? forms[0]
+  useEffect(() => { if (form) setPriority(form.priority === 'Low' ? 'Normal' : form.priority) }, [form?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Signed in: the email field is known, so it is not asked. Conditional fields show only when their condition is met.
+  const shown = form ? form.fields.filter((fl) => fl.type !== 'Email' && fieldShown(fl, answers)) : []
+  const missing = shown.some((fl) => fl.req && fl.type !== 'File upload' && !String(answers[fl.label] ?? '').trim())
+  const answer = (label, v) => setAnswers((x) => ({ ...x, [label]: v }))
+  // Suggested articles while typing the subject (Freshdesk / Zendesk).
+  const q = words(subject)
+  const suggestions = q.length ? articles.map((a) => ({ a, n: q.filter((w) => `${a.title} ${a.body.join(' ')}`.toLowerCase().includes(w)).length })).filter((x) => x.n).sort((x, y) => y.n - x.n).slice(0, 3).map((x) => x.a) : []
+  const reset = () => { setSubject(''); setDescription(''); setFiles([]); setPriority('Normal'); setAnswers({}) }
+  const submit = () => {
+    const long = shown.find((fl) => fl.type === 'Long text' && answers[fl.label]?.trim())
+    const facts = shown.filter((fl) => fl !== long && fl.type !== 'File upload' && String(answers[fl.label] ?? '').trim()).map((fl) => [fl.label, String(answers[fl.label]).trim()])
+    // With no long answer, the first message lists the answers (never invented text).
+    const body = form ? (long ? answers[long.label].trim() : facts.map(([k, v]) => `${k}: ${v}`).join('\n') || subject.trim()) : description.trim() || subject.trim()
+    onCreate({ subject: subject.trim(), product, priority, description: body, files, form, facts })
+    reset()
+  }
+  const attach = () => setFiles((l) => [...l, `screenshot-${l.length + 1}.png`])
+  const FilesRow = ({ label }) => (
+    <div className="portal-files">
+      {files.map((f) => <span key={f} className="vela-tag"><Paperclip size={12} aria-hidden="true" />{f}<button type="button" className="vela-tag__close" aria-label={`Remove ${f}`} onClick={() => setFiles((l) => l.filter((x) => x !== f))}><X aria-hidden="true" /></button></span>)}
+      <Btn variant="ghost" size="sm" icon={Paperclip} onClick={attach}>{label}</Btn>
+    </div>
+  )
   return (
     <Dialog open={open} onClose={onClose} title="New request" desc="The Acme team replies here and by email." footer={<>
       <Btn onClick={onClose}>Cancel</Btn>
-      <Btn variant="primary" disabled={!subject.trim()} onClick={submit}>Create request</Btn>
+      <Btn variant="primary" disabled={!subject.trim() || missing} onClick={submit}>Create request</Btn>
     </>}>
       <div className="portal-stack">
-        <Field label="Product"><Select options={['Acme CRM', 'Acme Pay']} value={product} onChange={(e) => setProduct(e.target.value)} /></Field>
+        {form ? (
+          <Field label="What do you need help with?" hint={`${form.desc || form.name}${form.approval?.on ? ' · Acme approves these before work starts.' : ''}`}>
+            <FormSelect forms={forms} value={form.id} onChange={(id) => { setFormId(id); setAnswers({}) }} />
+          </Field>
+        ) : (
+          <div className="portal-form-grid">
+            <Field label="Product"><Select options={PORTAL_PRODUCTS} value={product} onChange={(e) => setProduct(e.target.value)} /></Field>
+            <Field label="Priority"><Select options={['Normal', 'High', 'Urgent']} value={priority} onChange={(e) => setPriority(e.target.value)} /></Field>
+          </div>
+        )}
         <Field label="Subject"><Input placeholder="Short summary" value={subject} autoFocus onChange={(e) => setSubject(e.target.value)} /></Field>
-        <Field label="Description" hint="Steps to reproduce, screenshots and links help us answer faster."><Textarea placeholder="What happened?" value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
-        <Field label="Priority"><Select options={['Normal', 'High', 'Urgent']} /></Field>
+        {suggestions.length > 0 && (
+          <div className="portal-suggest" aria-live="polite">
+            <div className="ez-meta">These articles might answer it</div>
+            {suggestions.map((a) => <Link key={a.id} to={`/help/${a.id}`} className="portal-related-link"><FileText size={14} aria-hidden="true" />{a.title}</Link>)}
+          </div>
+        )}
+        {form ? (
+          <>
+            {shown.map((fl) => {
+              const v = answers[fl.label] ?? ''
+              const label = `${fl.label}${fl.req ? '' : ' (optional)'}`
+              if (fl.type === 'File upload') return <div key={fl.label} className="vela-field"><span className="vela-field__label">{label}</span><FilesRow label="Attach file" /></div>
+              if (fl.type === 'Long text') return <Field key={fl.label} label={label}><Textarea value={v} onChange={(e) => answer(fl.label, e.target.value)} /></Field>
+              if (fl.type === 'Dropdown' || fl.type === 'Yes / No') {
+                const opts = fl.type === 'Dropdown' ? optsOf(fl) : ['Yes', 'No']
+                return <Field key={fl.label} label={label}><Choice options={opts} value={v} onChange={(x) => answer(fl.label, x)} /></Field>
+              }
+              return <Field key={fl.label} label={label}><Input type={fl.type === 'Number' ? 'number' : 'text'} value={v} onChange={(e) => answer(fl.label, e.target.value)} /></Field>
+            })}
+            <Field label="Priority"><Select options={['Normal', 'High', 'Urgent']} value={priority} onChange={(e) => setPriority(e.target.value)} /></Field>
+          </>
+        ) : (
+          <>
+            <Field label="Description" hint="Steps to reproduce, screenshots and links help us answer faster."><Textarea placeholder="What happened?" value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+            <FilesRow label="Attach screenshot" />
+          </>
+        )}
       </div>
     </Dialog>
   )
@@ -591,12 +818,14 @@ function ProjectProgress() {
   const cols = ['Planned', 'In progress', 'In review', 'Done']
   const done = CARDS.filter((c) => c.col === 'Done').length
   const pct = Math.round((done / CARDS.length) * 100)
+  const { access } = useOutletContext()
+  if (!access.proj) return <Unavailable what="Project progress" />
   return (
     <>
-      <PageTitle title="Rossi Labs rollout" sub="Read-only view of the work Acme is doing for you. Updated live.">
+      <PageTitle title="Project progress" sub={`${access.boardName} · a read-only view of the work Acme is doing for you.`}>
         <span className="ez-meta portal-row"><CalendarDays size={14} aria-hidden="true" />Go-live target <span className="ez-mono">Fri 11 Dec</span></span>
       </PageTitle>
-      <div className="portal-milestones">
+      {access.opts.roadmap && <div className="portal-milestones">
         {MILESTONES.map((m) => (
           <div key={m.name} className={cx('vela-card', 'portal-ms', m.state === 'current' && 'portal-ms--current')} aria-current={m.state === 'current' ? 'step' : undefined}>
             <div className="portal-row">
@@ -613,8 +842,8 @@ function ProjectProgress() {
             )}
           </div>
         ))}
-      </div>
-      <div className="portal-section">
+      </div>}
+      {access.board && <div className="portal-section">
         <div className="portal-row portal-between">
           <h2 className="ez-section-title">Phase 2 board</h2>
           <span className="ez-meta"><span className="ez-mono">{done}</span> of <span className="ez-mono">{CARDS.length}</span> cards done</span>
@@ -629,7 +858,7 @@ function ProjectProgress() {
                   <div key={x.title} className="portal-card">
                     <div className="portal-card-title">{x.title}</div>
                     <div className="portal-row portal-between">
-                      {link ? <Link to={`/requests/${link[1]}`} className="portal-small">{x.meta}</Link> : <span className="ez-meta">{x.meta}</span>}
+                      {link && access.req ? <Link to={`/requests/${link[1]}`} className="portal-small">{x.meta}</Link> : <span className="ez-meta">{x.meta}</span>}
                       {x.assignee && <span className="vela-avatar vela-avatar--xs ez-tint-gray" title={x.assignee} aria-label={x.assignee}>{initialsOf(x.assignee)}</span>}
                     </div>
                   </div>
@@ -638,7 +867,8 @@ function ProjectProgress() {
             </div>
           ))}
         </div>
-      </div>
+      </div>}
+      {!access.board && !access.opts.roadmap && <div className="vela-card"><Empty icon={SquareKanban} title="Nothing shared yet">Acme has not shared the board or milestones for this project.</Empty></div>}
     </>
   )
 }
@@ -647,15 +877,23 @@ function ProjectProgress() {
 const ROOMS = { u1: 'checkin', u2: 'training' }
 
 function Meetings() {
-  const { upcoming, setUpcoming } = useOutletContext()
+  const { upcoming, setUpcoming, access } = useOutletContext()
   const [rec, setRec] = useState(null)
+  const [playing, setPlaying] = useState(false)
   const [cancel, setCancel] = useState(null)
   const [resched, setResched] = useState(null)
   const [slot, setSlot] = useState(null)
   const [transcript, setTranscript] = useState(false)
+  const cancelMeeting = () => {
+    const m = cancel
+    const index = upcoming.findIndex((x) => x.id === m.id)
+    setUpcoming((u) => u.filter((x) => x.id !== m.id)); setCancel(null)
+    toastUndo(`${m.title} cancelled. ${m.with} was told.`, () => setUpcoming((u) => { const next = u.filter((x) => x.id !== m.id); next.splice(index, 0, m); return next }))
+  }
+  if (!access.meet) return <Unavailable what="Meetings" />
   return (
     <>
-      <PageTitle title="Meetings" sub="Your appointments with Acme and shared recordings.">
+      <PageTitle title="Meetings" sub={access.recordings ? 'Your appointments with Acme and shared recordings.' : 'Your appointments with Acme.'}>
         <Btn variant="primary" icon={CalendarDays} href={BOOK_URL()}>Book a meeting</Btn>
       </PageTitle>
       <section className="portal-section" aria-labelledby="portal-upcoming">
@@ -670,7 +908,7 @@ function Meetings() {
                 <div className="ez-meta"><span className="ez-mono">{m.when}</span> · with {m.with}</div>
               </div>
               <div className="portal-row portal-meet-actions">
-                <Btn size="sm" variant="ghost" onClick={() => { setResched(m); setSlot(null) }}>Reschedule</Btn>
+                {access.opts.reschedule && <Btn size="sm" variant="ghost" onClick={() => { setResched(m); setSlot(null) }}>Reschedule</Btn>}
                 <Btn size="sm" variant="ghost" onClick={() => setCancel(m)}>Cancel</Btn>
                 <Btn size="sm" variant="secondary" icon={Video} href={JOIN_URL(ROOMS[m.id] || 'checkin')}>Join</Btn>
               </div>
@@ -678,11 +916,11 @@ function Meetings() {
           ))}
         </div>
       </section>
-      <section className="portal-section" aria-labelledby="portal-past">
+      {access.recordings && <section className="portal-section" aria-labelledby="portal-past">
         <h2 className="ez-section-title" id="portal-past">Past meetings</h2>
         <div className="vela-card portal-list">
           {PAST.map((m) => (
-            <button key={m.id} type="button" className="ez-row portal-row-btn" onClick={() => { setRec(m); setTranscript(false) }}>
+            <button key={m.id} type="button" className="ez-row portal-row-btn" onClick={() => { setRec(m); setTranscript(false); setPlaying(false) }}>
               <span className="ez-row__icon"><Play aria-hidden="true" /></span>
               <span className="ez-row__body">
                 <span className="ez-row-title portal-block">{m.title}</span>
@@ -693,14 +931,17 @@ function Meetings() {
             </button>
           ))}
         </div>
-      </section>
+      </section>}
 
       <Panel open={!!rec} onClose={() => setRec(null)} title={rec?.title}>
         {rec && (
           <div className="portal-stack">
-            <div className="portal-player"><Play size={22} aria-hidden="true" /><span className="ez-mono portal-small">{rec.len}</span></div>
+            <button type="button" className={cx('portal-player', playing && 'is-playing')} aria-pressed={playing} aria-label={playing ? 'Pause recording' : 'Play recording'} onClick={() => setPlaying((p) => !p)}>
+              {playing ? <Pause size={22} aria-hidden="true" /> : <Play size={22} aria-hidden="true" />}
+              <span className="ez-mono portal-small">{playing ? `Playing · ${rec.len}` : rec.len}</span>
+            </button>
             <div className="ez-meta portal-wrap"><span className="ez-mono">{rec.date}</span> · with {rec.with} · shared by Acme</div>
-            <div><h3 className="portal-h3">Summary</h3><p>{rec.summary}</p></div>
+            {access.opts.summary && <div><h3 className="portal-h3">Summary</h3><p>{rec.summary}</p></div>}
             <div><h3 className="portal-h3">Action items</h3><ul className="portal-ul">{rec.actions.map((a) => <li key={a}>{a}</li>)}</ul></div>
             <div><Btn icon={FileText} onClick={() => setTranscript((t) => !t)}>{transcript ? 'Hide transcript' : 'View transcript'}</Btn></div>
             {transcript && (
@@ -715,13 +956,13 @@ function Meetings() {
       </Panel>
       <Dialog open={!!cancel} onClose={() => setCancel(null)} title="Cancel meeting" desc={cancel ? `${cancel.title} · ${cancel.when} · with ${cancel.with}` : ''} footer={<>
         <Btn onClick={() => setCancel(null)}>Keep meeting</Btn>
-        <Btn variant="danger" onClick={() => { setUpcoming((u) => u.filter((x) => x.id !== cancel.id)); setCancel(null) }}>Cancel meeting</Btn>
+        <Btn variant="danger" onClick={cancelMeeting}>Cancel meeting</Btn>
       </>}>
         {cancel && <Field label="Reason (optional)"><Textarea placeholder="Let Acme know why" /></Field>}
       </Dialog>
       <Dialog open={!!resched} onClose={() => setResched(null)} title="Reschedule meeting" desc={resched ? `${resched.title} with ${resched.with}. Now: ${resched.when}` : ''} footer={<>
         <Btn onClick={() => setResched(null)}>Keep current time</Btn>
-        <Btn variant="primary" disabled={!slot} onClick={() => { setUpcoming((u) => u.map((x) => (x.id === resched.id ? { ...x, when: slot, moved: true } : x))); setResched(null) }}>Confirm new time</Btn>
+        <Btn variant="primary" disabled={!slot} onClick={() => { setUpcoming((u) => u.map((x) => (x.id === resched.id ? { ...x, when: slot, moved: true } : x))); toast(`${resched.title} moved to ${slot}`); setResched(null) }}>Confirm new time</Btn>
       </>}>
         {resched && (
           <div className="portal-stack">
@@ -741,6 +982,8 @@ function Meetings() {
 
 /* ---------- help center ---------- */
 function HelpCenter() {
+  const { access } = useOutletContext()
+  const articles = usePortalArticles()
   const [params, setParams] = useSearchParams()
   const q = params.get('q') || ''
   const cat = params.get('cat')
@@ -749,21 +992,26 @@ function HelpCenter() {
     Object.entries(patch).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)))
     setParams(p, { replace: true })
   }
-  const list = KB.filter((k) => (!cat || k.cat === cat) && (k.title + ' ' + k.body.join(' ')).toLowerCase().includes(q.toLowerCase()))
+  if (!access.kb) return <Unavailable what="The help center" />
+  // Categories and their counts come from the articles themselves.
+  const cats = [...new Set(articles.map((a) => a.category))].map((name) => ({ name, n: articles.filter((a) => a.category === name).length }))
+  const list = articles.filter((k) => (!cat || k.category === cat) && (k.title + ' ' + k.body.join(' ')).toLowerCase().includes(q.toLowerCase()))
+  const shown = cat || q ? list : [...list].sort((a, b) => b.views - a.views).slice(0, 6)
+  const ask = access.req && access.opts.newRequests
   return (
     <>
       <div className="vela-card portal-hero">
         <h1 className="ez-page-title">How can we help?</h1>
-        <p className="portal-muted">Guides for Acme CRM and Acme Pay, written by the Acme team.</p>
+        <p className="portal-muted">Guides for {PORTAL_PRODUCTS.join(' and ')}, written by the Acme team.</p>
         <div className="vela-input-group portal-hero-search">
           <span className="vela-input-group__icon"><Search aria-hidden="true" /></span>
           <input className="vela-input vela-input--has-icon" placeholder="Search articles" value={q} onChange={(e) => set({ q: e.target.value })} aria-label="Search articles" />
         </div>
       </div>
       <div className="portal-cats">
-        {KB_CATS.map((c) => (
+        {cats.map((c) => (
           <button key={c.name} type="button" className={cx('portal-cat', cat === c.name && 'on')} aria-pressed={cat === c.name} onClick={() => set({ cat: cat === c.name ? null : c.name })}>
-            <span className="ez-row-title">{c.name}</span><span className="ez-meta"><span className="ez-mono">{c.n}</span> articles</span>
+            <span className="ez-row-title">{c.name}</span><span className="ez-meta"><span className="ez-mono">{c.n}</span> {c.n === 1 ? 'article' : 'articles'}</span>
           </button>
         ))}
       </div>
@@ -773,13 +1021,13 @@ function HelpCenter() {
           {(cat || q) && <Btn variant="link" size="sm" onClick={() => setParams({}, { replace: true })}>Clear filters</Btn>}
         </div>
         <div className="vela-card portal-list">
-          {list.length ? list.map((a) => (
+          {shown.length ? shown.map((a) => (
             <Link key={a.id} to={`/help/${a.id}`} className="ez-row portal-link-row">
               <span className="ez-row__icon"><FileText aria-hidden="true" /></span>
-              <span className="ez-row__body"><span className="ez-row-title portal-block">{a.title}</span><span className="ez-meta portal-block">{a.cat}</span></span>
+              <span className="ez-row__body"><span className="ez-row-title portal-block">{a.title}</span><span className="ez-meta portal-block">{a.product} · {a.category}</span></span>
               <ChevronRight size={16} className="portal-subtle" aria-hidden="true" />
             </Link>
-          )) : <Empty icon={Search} title="No articles found" action={<Btn to={`/requests?new=1${q ? `&subject=${encodeURIComponent(q)}` : ''}`}>Open a request</Btn>}>Try another word, or ask the Acme team.</Empty>}
+          )) : <Empty icon={Search} title="No articles found" action={ask ? <Btn to={`/requests?new=1${q ? `&subject=${encodeURIComponent(q)}` : ''}`}>Open a request</Btn> : undefined}>{ask ? 'Try another word, or ask the Acme team.' : 'Try another word.'}</Empty>}
         </div>
       </section>
     </>
@@ -788,33 +1036,52 @@ function HelpCenter() {
 
 function Article() {
   const { articleId } = useParams()
-  const a = KB.find((k) => k.id === articleId)
-  const [rated, setRated] = useState(null)
+  const { access } = useOutletContext()
+  const articles = usePortalArticles()
+  const a = articles.find((k) => String(k.id) === articleId)
+  const [rated, setRated] = useState(null) // null | 'down' (asking why) | 'done'
+  const [why, setWhy] = useState('')
+  const [comment, setComment] = useState('')
+  if (!access.kb) return <Unavailable what="The help center" />
   if (!a) return <NotFound what="article" back="/help" backLabel="Help center" />
-  const related = KB.filter((k) => k.id !== a.id && k.cat === a.cat).concat(KB.filter((k) => k.id !== a.id && k.cat !== a.cat)).slice(0, 3)
+  const vote = (yes, withReason) => { rateArticle(a.id, yes, withReason ? { reason: why, comment, from: ME.name, surface: 'Client portal' } : {}); setRated('done') }
+  const related = articles.filter((k) => k.id !== a.id && k.category === a.category).concat(articles.filter((k) => k.id !== a.id && k.category !== a.category && k.product === a.product)).slice(0, 3)
   return (
     <div className="portal-article-wrap">
       <article className="vela-card portal-article">
         <Btn variant="ghost" size="sm" icon={ChevronLeft} to="/help" className="portal-back">Help center</Btn>
-        <Link to={`/help?cat=${encodeURIComponent(a.cat)}`} className="portal-small">{a.cat}</Link>
+        <Link to={`/help?cat=${encodeURIComponent(a.category)}`} className="portal-small">{a.category}</Link>
         <h1 className="ez-page-title portal-wrap">{a.title}</h1>
-        <div className="ez-meta">Updated 2 weeks ago · Acme CRM</div>
-        <ol className="portal-article-body">{a.body.map((p) => <li key={p}>{p}</li>)}</ol>
+        <div className="ez-meta">Updated {a.updated.toLowerCase()} · {a.product} · <span className="ez-mono">{readMins(a)}</span> min read</div>
+        <div className="portal-article-body">{a.body.map((p) => <p key={p}>{p}</p>)}</div>
         <div className="portal-rate">
-          {rated ? <span className="ez-meta portal-row"><Check size={14} aria-hidden="true" />Thanks for the feedback.</span> : (
+          {rated === 'done' ? <span className="ez-meta portal-row"><Check size={14} aria-hidden="true" />Thanks for the feedback.</span> : rated === 'down' ? (
+            <div className="portal-stack portal-grow">
+              <span className="portal-small">Sorry about that. What was wrong?</span>
+              <div className="ez-chip-tabs portal-reasons" role="radiogroup" aria-label="Reason">
+                {FEEDBACK_REASONS.map((x) => <button key={x} type="button" role="radio" aria-checked={why === x} className="ez-chip-tab" onClick={() => setWhy(x)}>{x}</button>)}
+              </div>
+              <Field label="Tell us more (optional)"><Textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="What were you looking for?" /></Field>
+              <div className="portal-row"><Btn size="sm" variant="primary" disabled={!why} onClick={() => vote(false, true)}>Send feedback</Btn><Btn size="sm" variant="ghost" onClick={() => vote(false, false)}>Skip</Btn></div>
+            </div>
+          ) : (
             <><span className="portal-small">Was this article helpful?</span>
-              <div className="portal-row"><Btn size="sm" icon={ThumbsUp} onClick={() => setRated('up')}>Yes</Btn><Btn size="sm" icon={ThumbsDown} onClick={() => setRated('down')}>No</Btn></div></>
+              <div className="portal-row"><Btn size="sm" icon={ThumbsUp} onClick={() => vote(true)}>Yes</Btn><Btn size="sm" icon={ThumbsDown} onClick={() => setRated('down')}>No</Btn></div></>
           )}
         </div>
-        <div className="portal-still">
-          <div><div className="ez-row-title">Still need help?</div><div className="ez-meta portal-wrap">Open a request and the Acme team will reply here.</div></div>
-          <Btn variant="primary" size="sm" icon={Plus} to={`/requests?new=1&subject=${encodeURIComponent(`Question about: ${a.title}`)}`}>New request</Btn>
-        </div>
+        {access.req && access.opts.newRequests && (
+          <div className="portal-still">
+            <div><div className="ez-row-title">Still need help?</div><div className="ez-meta portal-wrap">Open a request and the Acme team will reply here.</div></div>
+            <Btn variant="primary" size="sm" icon={Plus} to={`/requests?new=1&subject=${encodeURIComponent(`Question about: ${a.title}`)}`}>New request</Btn>
+          </div>
+        )}
       </article>
-      <aside className="portal-related" aria-labelledby="portal-related">
-        <h2 className="ez-section-title" id="portal-related">Related articles</h2>
-        {related.map((k) => <Link key={k.id} to={`/help/${k.id}`} className="portal-related-link"><FileText size={14} aria-hidden="true" />{k.title}</Link>)}
-      </aside>
+      {related.length > 0 && (
+        <aside className="portal-related" aria-labelledby="portal-related">
+          <h2 className="ez-section-title" id="portal-related">Related articles</h2>
+          {related.map((k) => <Link key={k.id} to={`/help/${k.id}`} className="portal-related-link"><FileText size={14} aria-hidden="true" />{k.title}</Link>)}
+        </aside>
+      )}
     </div>
   )
 }
@@ -822,11 +1089,14 @@ function Article() {
 /* ---------- changelog ---------- */
 function Changelog() {
   const [kind, setKind] = useState('All')
-  const [subscribed, setSubscribed] = useState(false)
+  const { access, prefs, setPrefs } = useOutletContext()
+  // The same setting as Account › Email notifications › New releases.
+  const subscribed = prefs.releases
+  if (!access.log) return <Unavailable what="The changelog" />
   return (
     <>
       <PageTitle title="Changelog" sub="What’s new in Acme CRM.">
-        <Btn icon={subscribed ? Check : Mail} onClick={() => setSubscribed((s) => !s)}>{subscribed ? 'Subscribed by email' : 'Get updates by email'}</Btn>
+        <Btn icon={subscribed ? Check : Mail} aria-pressed={subscribed} onClick={() => { setPrefs((p) => ({ ...p, releases: !subscribed })); toast(subscribed ? 'You no longer get release emails' : `Release emails go to ${ME.email}`) }}>{subscribed ? 'Subscribed by email' : 'Get updates by email'}</Btn>
       </PageTitle>
       <section className="portal-section">
         <Tabs label="Change types" value={kind} onChange={setKind} items={['All', 'New', 'Improved', 'Fixed'].map((k) => ({ id: k, label: k }))} />
@@ -840,7 +1110,7 @@ function Changelog() {
                 <div className="portal-log-body">
                   {items.map(([k, t]) => (
                     <div key={t} className="portal-log-item">
-                      <Badge tone={CL_TONE[k]} className="portal-log-chip">{k}</Badge><span>{t}{t.includes('Safari 17') && <> · <Link to="/requests/1041">your request #1041</Link></>}</span>
+                      <Badge tone={CL_TONE[k]} className="portal-log-chip">{k}</Badge><span>{t}{t.includes('Safari 17') && access.req && <> · <Link to="/requests/1041">your request #1041</Link></>}</span>
                     </div>
                   ))}
                 </div>
@@ -854,15 +1124,21 @@ function Changelog() {
 }
 
 /* ---------- account ---------- */
+const ACCESS_LABEL = { Admin: 'Admin', Member: 'Member' }
+const PREFS = [['replies', 'Acme replies to one of my requests'], ['status', 'A request changes status'], ['meetings', 'Meeting reminders, 1 hour before'], ['releases', 'New releases in the changelog']]
+
 function Account() {
-  const { theme, setTheme, openInvite, signOut } = useOutletContext()
+  const { openInvite, signOut, team, canInvite, prefs, setPrefs } = useOutletContext()
+  const { signin } = usePortalSettings()
   const [form, setForm] = useState({ name: ME.name, role: ME.role, zone: ME.zone })
   const [saved, setSaved] = useState(true)
   const edit = (patch) => { setForm((f) => ({ ...f, ...patch })); setSaved(false) }
-  const prefs = [
-    ['Acme replies to one of my requests', true], ['A request changes status', true],
-    ['Meeting reminders, 1 hour before', true], ['New releases in the changelog', false],
-  ]
+  const isAdmin = team.find((t) => t.email === ME.email)?.role === 'Admin'
+  const setRole = (t, role) => { setPortalPeople((l) => l.map((x) => (x.id === t.id ? { ...x, role } : x))); toast(`${t.name} is now ${role === 'Admin' ? 'an admin' : 'a member'}`) }
+  const removeMate = (t) => {
+    setPortalPeople((l) => l.map((x) => (x.id === t.id ? { ...x, status: 'Disabled' } : x)))
+    toastUndo(`${t.name} no longer has access`, () => setPortalPeople((l) => l.map((x) => (x.id === t.id ? { ...x, status: t.status } : x))))
+  }
   return (
     <>
       <PageTitle title="Account" sub={`Your profile and preferences for the ${ME.company} portal.`} />
@@ -877,39 +1153,36 @@ function Account() {
               <Field label="Time zone"><Select options={['Europe/Rome (GMT+1)', 'Europe/London (GMT+0)', 'Asia/Dubai (GMT+4)']} value={form.zone} onChange={(e) => edit({ zone: e.target.value })} /></Field>
             </div>
             <div className="portal-row portal-end">
-              {saved ? <span className="ez-meta portal-row"><Check size={14} aria-hidden="true" />Saved</span> : <Btn variant="primary" disabled={!form.name.trim()} onClick={() => setSaved(true)}>Save changes</Btn>}
+              {saved ? <span className="ez-meta portal-row"><Check size={14} aria-hidden="true" />Saved</span> : <Btn variant="primary" disabled={!form.name.trim()} onClick={() => { setSaved(true); toast('Profile saved') }}>Save changes</Btn>}
             </div>
           </div>
         </Card>
-        <div className="portal-stack">
-          <Card title="Email notifications">
-            <div className="portal-stack portal-stack--sm">
-              {prefs.map(([label, on]) => <Toggle key={label} label={label} on={on} />)}
-            </div>
-          </Card>
-          <Card title="Appearance">
-            <div className="portal-row portal-between"><span>Theme</span>
-              <div className="ez-chip-tabs" role="tablist" aria-label="Theme">
-                {[['light', 'Light'], ['dark', 'Dark']].map(([id, l]) => <button key={id} type="button" role="tab" aria-selected={theme === id} className="ez-chip-tab" onClick={() => setTheme(id)}>{l}</button>)}
-              </div>
-            </div>
-          </Card>
-        </div>
-        <Card title="People with access" actions={<Btn size="sm" icon={UserPlus} onClick={openInvite}>Invite</Btn>}>
+        <Card title="Email notifications">
           <div className="portal-stack portal-stack--sm">
-            {TEAM.map((t) => (
-              <div key={t.email} className="portal-row">
+            {PREFS.map(([k, label]) => <Toggle key={k} label={label} on={prefs[k]} onChange={(v) => setPrefs((p) => ({ ...p, [k]: v }))} />)}
+            <span className="ez-meta">Changes save automatically.</span>
+          </div>
+        </Card>
+        <Card title="People with access" actions={canInvite && isAdmin ? <Btn size="sm" icon={UserPlus} onClick={openInvite}>Invite</Btn> : undefined}>
+          <div className="portal-stack portal-stack--sm">
+            {team.map((t) => (
+              <div key={t.id} className="portal-row">
                 <Avatar name={t.name} />
-                <div className="portal-grow"><div className="ez-row-title">{t.name}{t.name === ME.name && <span className="portal-muted"> (you)</span>}</div><div className="ez-meta">{t.email}</div></div>
-                <span className="ez-meta portal-hide-sm">{t.access}</span>
+                <div className="portal-grow"><div className="ez-row-title">{t.name}{t.email === ME.email && <span className="portal-muted"> (you)</span>}{t.status === 'Invited' && <Badge tone="info" className="portal-inline-badge">Invited</Badge>}</div><div className="ez-meta">{t.email}</div></div>
+                {isAdmin && t.email !== ME.email ? (
+                  <>
+                    <span className="vela-select-wrap portal-role"><select className="vela-input" aria-label={`Role of ${t.name}`} value={t.role} onChange={(e) => setRole(t, e.target.value)}><option>Admin</option><option>Member</option></select></span>
+                    <button type="button" className="vela-iconbtn vela-iconbtn--sm" aria-label={`Remove ${t.name}`} title="Remove access" onClick={() => removeMate(t)}><X aria-hidden="true" /></button>
+                  </>
+                ) : <span className="ez-meta">{ACCESS_LABEL[t.role] ?? t.role}</span>}
               </div>
             ))}
           </div>
         </Card>
         <Card title="Sign-in">
           <div className="portal-stack">
-            <p className="portal-muted portal-small">You sign in with a one-time link sent to {ME.email}. Signed in on this browser since 9 Nov.</p>
-            <div className="portal-row portal-wrap-row"><Btn icon={LogOut} onClick={signOut}>Sign out</Btn><Btn variant="ghost" onClick={signOut}>Sign out of all devices</Btn></div>
+            <p className="portal-muted portal-small">{signin.magic ? `You sign in with a one-time link sent to ${ME.email}.` : `You sign in with ${ME.email} and your password.`} Signed in on this browser since 9 Nov. Sessions last {signin.session}.</p>
+            <div className="portal-row portal-wrap-row"><Btn icon={LogOut} onClick={signOut}>Sign out</Btn></div>
           </div>
         </Card>
       </div>
@@ -928,25 +1201,29 @@ function NotFound({ what = 'page', back = '/requests', backLabel = 'requests' })
   )
 }
 
-function InviteModal({ open, onClose }) {
-  const [sent, setSent] = useState(false)
+function InviteModal({ open, onClose, team, domains }) {
+  const [sent, setSent] = useState(0)
   const [emails, setEmails] = useState('')
-  const count = useMemo(() => emails.split(',').map((e) => e.trim()).filter((e) => e.includes('@')).length, [emails])
-  const close = () => { setSent(false); setEmails(''); onClose() }
+  const [role, setRole] = useState('Member')
+  const domain = ME.email.split('@')[1]
+  const list = useMemo(() => [...new Set(emails.split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))], [emails])
+  const problem = list.find((e) => !emailOk(e)) ? 'Check the addresses: one of them is not a valid email.'
+    : domains !== 'Any domain' && list.find((e) => !e.endsWith(`@${domain}`)) ? `Teammates must use an @${domain} address.`
+      : list.find((e) => team.some((t) => t.email === e)) ? 'One of these people already has access.' : null
+  const close = () => { setSent(0); setEmails(''); onClose() }
+  const send = () => {
+    // Shows in the admin's Client access list too (shared portal settings).
+    setPortalPeople((l) => [...l, ...list.map((email, i) => ({ id: Date.now() + i, name: email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()), email, company: ME.company, role, status: 'Invited', last: '—', via: `Invited by ${ME.name}` }))])
+    setSent(list.length)
+  }
   return (
     <Dialog open={open} onClose={close} title="Invite teammates" desc={sent ? undefined : `They get an email to join the ${ME.company} portal.`} footer={sent
       ? <Btn variant="primary" onClick={close}>Done</Btn>
-      : <><Btn onClick={close}>Cancel</Btn><Btn variant="primary" disabled={!count} onClick={() => setSent(true)}>{count > 1 ? `Send ${count} invites` : 'Send invite'}</Btn></>}>
-      {sent ? <p>{count > 1 ? `${count} invites sent.` : 'Invite sent.'} Your teammates get an email to join the {ME.company} portal.</p> : (
+      : <><Btn onClick={close}>Cancel</Btn><Btn variant="primary" disabled={!list.length || !!problem} onClick={send}>{list.length > 1 ? `Send ${list.length} invites` : 'Send invite'}</Btn></>}>
+      {sent ? <p>{sent > 1 ? `${sent} invites sent.` : 'Invite sent.'} They show as Invited under People with access until they sign in.</p> : (
         <div className="portal-stack">
-          <Field label="Email addresses" hint="Separate with commas"><Input placeholder="name@rossilabs.it" value={emails} autoFocus onChange={(e) => setEmails(e.target.value)} /></Field>
-          <Field label="Access"><Select options={['Can view and create requests', 'View only']} /></Field>
-          <div>
-            <div className="vela-field__label portal-gap-b">People with access</div>
-            {TEAM.map((t) => (
-              <div key={t.email} className="portal-row portal-team-row"><Avatar name={t.name} size="xs" /><span className="portal-grow">{t.name}</span><span className="ez-meta">{t.access === 'Can view and create requests' ? 'Member' : t.access}</span></div>
-            ))}
-          </div>
+          <Field label="Email addresses" hint={list.length && problem ? problem : 'Separate with commas'}><Input placeholder={`name@${domain}`} value={emails} autoFocus onChange={(e) => setEmails(e.target.value)} /></Field>
+          <Field label="Access" hint="Members can view and create requests. Admins can also invite and remove people."><Select options={['Member', 'Admin']} value={role} onChange={(e) => setRole(e.target.value)} /></Field>
         </div>
       )}
     </Dialog>

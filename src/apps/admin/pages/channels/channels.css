@@ -1,9 +1,4 @@
 /* Super admin · Channel providers */
-.adm-channels-org { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.adm-channels-org > span:last-child { display: flex; flex-direction: column; min-width: 0; }
-.adm-channels-logo { width: 24px; height: 24px; border-radius: var(--radius-sm); background: var(--surface-sunken); color: var(--text-muted); display: grid; place-items: center; font-size: 10px; font-weight: var(--weight-semibold); flex: none; }
-.adm-channels-toast { position: fixed; left: var(--space-6); bottom: var(--space-6); z-index: var(--z-toast); background: var(--surface-inverse); color: var(--text-on-inverse); padding: var(--space-2-5) var(--space-4); border-radius: var(--radius-md); font-size: var(--text-sm); box-shadow: var(--shadow-lg); display: flex; align-items: center; gap: var(--space-2); max-width: calc(100vw - 32px); }
-.adm-channels-toast svg { width: 15px; height: 15px; }
 .adm-channels-banner { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-2-5) var(--space-4); border-radius: var(--radius-lg); margin-bottom: var(--space-4); font-size: var(--text-sm); background: var(--color-warning-subtle); color: var(--c-warning-700); flex-wrap: wrap; }
 .adm-channels-banner svg { width: 16px; height: 16px; flex: none; }
 .adm-channels-banner b { color: inherit; }
@@ -37,8 +32,34 @@
 .adm-channels-uptime i.warn { background: var(--color-warning); }
 .adm-channels-uptime i.bad { background: var(--color-danger); }
 .adm-channels-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1-5); }
-.adm-channels-pick label { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); padding: var(--space-1-5) var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); cursor: pointer; }
 .adm-channels-dns { display: inline-flex; gap: var(--space-1); }
 @media (max-width: 1200px) { .adm-channels-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .adm-channels-cards { grid-template-columns: 1fr; } .adm-channels-kv { grid-template-columns: 1fr; } }
-.adm-channels-layer { position: relative; z-index: 95; }
+.adm-channels-banner a { color: inherit; text-decoration: underline; }
+.adm-channels-kvwrap { border-bottom: 1px solid var(--border-subtle); }
+.adm-channels-actions { justify-content: flex-end; flex-wrap: nowrap; white-space: nowrap; }
+.adm-channels-right { text-align: right; }
+.adm-channels-t-ok { color: var(--color-success); }
+.adm-channels-t-warn { color: var(--color-warning); }
+.adm-channels-t-bad { color: var(--color-danger); }
+.adm-channels-hook-foot { width: 100%; flex-wrap: wrap; }
+.adm-channels-note { margin: 0; padding: var(--space-2-5) var(--space-4); border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: var(--text-xs); }
+.adm-channels-split span.ok { background: var(--color-success); }
+.adm-channels-split span.bad { background: var(--color-danger); }
+.adm-channels-legend { gap: var(--space-4); }
+.adm-channels-code { flex: 0 0 52px; }
+.adm-channels-reason b { flex: 0 0 44px; text-align: right; font-weight: var(--weight-medium); }
+.adm-channels-inclist { padding: var(--space-4); }
+.adm-channels-inc .ez-meta { margin-top: var(--space-1); }
+.adm-channels-inc-actions { margin-top: var(--space-2-5); }
+.adm-channels-pick-item { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); padding: var(--space-1-5) var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.adm-channels-tiers { display: inline-flex; gap: var(--space-1); flex-wrap: nowrap; }
+.adm-channels-tiers span { font-family: var(--font-mono); font-size: var(--text-2xs); padding: 0 var(--space-1-5); border-radius: var(--radius-sm); color: var(--text-muted); border: 1px solid var(--border-subtle); white-space: nowrap; }
+.adm-channels-tiers span.past { color: var(--text-body); }
+.adm-channels-tiers span.on { background: var(--color-primary-subtle); color: var(--color-primary); border-color: var(--color-primary); }
+.adm-channels-standing { display: flex; flex-direction: column; gap: var(--space-1-5); }
+.adm-channels-standing-bar { position: relative; height: 8px; border-radius: var(--radius-sm); background: var(--surface-sunken); }
+.adm-channels-standing-bar span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: var(--radius-sm); }
+.adm-channels-standing-bar span.ok { background: var(--color-success); }
+.adm-channels-standing-bar span.bad { background: var(--color-danger); }
+.adm-channels-standing-bar i { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--c-warning-700); }

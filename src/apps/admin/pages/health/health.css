@@ -28,3 +28,21 @@
   .adm-health-inc { grid-template-columns: 280px minmax(0, 1fr); }
 }
 @media (max-width: 1100px) { .adm-health-bars { display: none; } .adm-health-name { flex: 1; width: auto; } }
+.adm-health-section { margin-top: var(--space-4); }
+.adm-health-toolbar { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-2-5) var(--space-4); border-bottom: 1px solid var(--border-subtle); font-size: var(--text-sm); }
+.adm-health-bad { color: var(--color-danger); }
+.adm-health-cell { display: block; max-width: 320px; }
+.adm-health-gap { gap: var(--space-4); }
+.adm-health-flush { margin: 0; }
+.adm-health-kv { display: grid; grid-template-columns: 130px 1fr; gap: var(--space-2) var(--space-3); margin: 0; font-size: var(--text-sm); }
+.adm-health-kv dt { color: var(--text-muted); }
+.adm-health-kv dd { margin: 0; min-width: 0; }
+.adm-health-break { word-break: break-all; }
+.adm-health-box { margin-top: var(--space-1-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
+.adm-health-left { margin-right: auto; }
+.adm-health-inc-title { display: block; margin: var(--space-1) 0; }
+.adm-health-orgs { margin-top: var(--space-1-5); gap: var(--space-2) var(--space-3); }
+.adm-health-note { margin-top: var(--space-1-5); }
+@media (max-width: 900px) { .adm-health-inc { grid-template-columns: 1fr; } .adm-health-svc .adm-health-num:nth-of-type(2) { display: none; } }
+@media (max-width: 600px) { .adm-health-kv { grid-template-columns: 1fr; } }
+.adm-health-pm { border-top: 1px solid var(--border-subtle); padding-top: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
